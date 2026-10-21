@@ -41,15 +41,41 @@ final class AbacusTests: XCTestCase {
         }
     }
 
+    // MARK: - Unit Display Simplification
+    //
+    // The engine's own tests cover display formatting; these check that the `unit` and
+    // `scalarValue` fields bridged over FFI agree with the display string.
+
     func testSameDimensionUnitConsolidation() throws {
-        // Mixed prefix consolidation into leading unit powers
-        XCTAssertEqual(try abacus.eval("2342km * m^2"), "0.002342 km^3")
-        XCTAssertEqual(try abacus.eval("2342km * m"), "2.342 km^2")
-        XCTAssertEqual(try abacus.eval("1 m^2 * 2342km"), "2342000 m^3")
-        XCTAssertEqual(try abacus.eval("10 km * 5 m"), "0.05 km^2")
-        XCTAssertEqual(try abacus.eval("5 m * 2 km"), "10000 m^2")
-        XCTAssertEqual(try abacus.eval("2 ft * 6 in"), "1 ft^2")
-        XCTAssertEqual(try abacus.eval("5 h * 30 min"), "2.5 h^2")
+        let product = try abacus.evaluate("2 ft * 6 in")
+        XCTAssertEqual(product.display, "1 ft^2")
+        XCTAssertEqual(product.unit, "ft^2")
+        XCTAssertEqual(product.scalarValue, 1.0)
+
+        let volume = try abacus.evaluate("2342km * m^2")
+        XCTAssertEqual(volume.unit, "km^3")
+        XCTAssertEqual(volume.scalarValue, 0.002342)
+    }
+
+    func testExplicitConversionKeepsRequestedUnit() throws {
+        let result = try abacus.evaluate("1 km * 1 m to km*m")
+        XCTAssertEqual(result.display, "1 km*m")
+        XCTAssertEqual(result.unit, "km*m")
+        XCTAssertEqual(result.scalarValue, 1.0)
+    }
+
+    func testDenominatorOnlyUnitIsBridged() throws {
+        let result = try abacus.evaluate("1 / 5 s to 1/s")
+        XCTAssertEqual(result.display, "0.2 1/s")
+        XCTAssertEqual(result.unit, "1/s")
+        XCTAssertEqual(result.scalarValue, 0.2)
+    }
+
+    func testCurrencyProductsAreNotConvertedAtExchangeRate() throws {
+        try abacus.updateExchangeRates(json: #"{"base": "USD", "rates": {"EUR": 0.5}}"#)
+        let result = try abacus.evaluate("5 USD * 3 EUR")
+        XCTAssertEqual(result.unit, "$*EUR")
+        XCTAssertEqual(try XCTUnwrap(result.scalarValue), 15.0, accuracy: 1e-9)
     }
 
     // MARK: - Interval Calculations
@@ -143,7 +169,7 @@ final class AbacusTests: XCTestCase {
 
         // Usage in subsequent evaluation
         let area = try abacus.evaluate("pi * radius^2")
-        XCTAssertEqual(area.unit, "(m)^2")
+        XCTAssertEqual(area.unit, "m^2")
         XCTAssertNotNil(area.scalarValue)
 
         // Reset variables back to constants
