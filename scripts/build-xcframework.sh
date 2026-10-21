@@ -30,7 +30,7 @@ echo "==> Compiling Rust targets (release)..."
     cd "${REPO_ROOT}/rust"
     for target in "${REQUIRED_TARGETS[@]}"; do
         echo "    Building ${target}..."
-        cargo build --release --target "${target}"
+        cargo build --locked --release --target "${target}"
     done
 )
 
@@ -58,7 +58,7 @@ echo "==> Generating UniFFI Swift bindings into Sources/AbacusRS..."
 mkdir -p "${REPO_ROOT}/Sources/AbacusRS"
 (
     cd "${REPO_ROOT}/rust"
-    cargo run --bin uniffi-bindgen -- \
+    cargo run --locked --bin uniffi-bindgen -- \
         generate \
         --library "${REPO_ROOT}/rust/target/aarch64-apple-darwin/release/libabacus_ffi.dylib" \
         --language swift \

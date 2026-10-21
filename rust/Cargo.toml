@@ -12,8 +12,9 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [dependencies]
-# Depend on github repository
-abacus = { git = "https://github.com/dylnfraser/abacus", features = [
+# Depend on github repository, pinned to an exact commit so rebuilt XCFrameworks are reproducible.
+# Bump `rev` (and run `cargo update -p abacus`) to pick up engine changes.
+abacus = { git = "https://github.com/dylnfraser/abacus", rev = "642225b36d1a85812428ffedd25c8b3ffb71d1f0", features = [
     "units",
     "stats",
     "distributions",
