@@ -2,14 +2,18 @@
 
 Swift bindings for [`abacus`](https://github.com/dylnfraser/abacus), a unit-aware math engine and interval calculator written in Rust.
 
-Supports dimensional analysis, physical unit reduction, interval arithmetic, currency conversions, and relative dates, with Swift concurrency support (`Sendable` / `actor`).
+Supports dimensional analysis, physical unit reduction, interval arithmetic, currency conversions, dates and city/IANA timezones, number bases, compiled bytecode expressions, lenient live-typing evaluation, and syntax highlighting / autocomplete, with Swift concurrency support (`Sendable` / `actor`).
 
 ## Usage
 
 ```swift
 import Abacus
 
-let abacus = Abacus()
+// Lock-free one-shot evaluation (no instance allocation)
+let quick = try Abacus.eval("10 N * 5 m") // "50 J"
+
+// Stateful engine instance (defaults to UTC for dates; pass `timeZone: .current` for local time)
+let abacus = Abacus(timeZone: .current)
 
 // Unit reduction and dimensional arithmetic
 let res = try abacus.evaluate("10 N * 5 m")
@@ -23,7 +27,7 @@ print(interval.display) // "[1.5 m, 2.5 m]"
 
 // Currency
 let eur = try abacus.evaluate("$100 in EUR")
-print(eur.display) // "86.28 EUR"
+print(eur.display)
 
 // Variable bindings
 try abacus.evaluate("mass = 80 kg")
@@ -32,18 +36,54 @@ let force = try abacus.evaluate("mass * accel")
 print(force.display) // "784 N"
 ```
 
+### Compiled Expressions (Bytecode VM)
+
+Compile an expression once and evaluate it repeatedly as variables change:
+
+```swift
+let abacus = Abacus()
+abacus.setVariable("x", value: 0)
+let expr = try abacus.compile("x^2 + 2*x + 1")
+
+for x in [1.0, 2.0, 3.0] {
+    abacus.setVariable("x", value: x)
+    let y = try abacus.scalar(expr) // 4.0, 9.0, 16.0 (skips string formatting)
+}
+```
+
+### Live-Typing, Formatting & Editor Helpers
+
+```swift
+let abacus = Abacus()
+abacus.thousandsSeparator = true
+
+// Lenient as-you-type evaluation
+try abacus.evalLenient("what is 15% of $84?") // "$12.60"
+try abacus.evalLenient("50 + 20 +")           // "70"
+try abacus.evalLenient("sqrt(144")            // "12"
+
+// Compound unit breakdown & number bases
+try abacus.evalCompound("5000 s", units: ["h", "min", "s"]) // "1 h 23 min 20 s"
+try abacus.eval("255 in hex")                               // "0xff"
+
+// Theme-agnostic highlighting & dimension-aware autocomplete
+let spans = abacus.highlight("10 km in m")
+let line = "10 km in m"
+let completions = abacus.completions(for: line, cursor: line.endIndex)
+```
+
 ### Async / Concurrency
 
-`Abacus` is thread-safe (`@unchecked Sendable`), backed by an internal mutex in Rust.
+`Abacus` is thread-safe (`@unchecked Sendable`), backed by an internal read-write lock in Rust so concurrent read-only evaluations run in parallel.
 
 For actor-isolated usage:
 
 ```swift
-let session = AbacusSession()
+let session = AbacusSession(timeZone: .current)
 
 Task {
     let speed = try await session.evaluate("100 km / 2 hours")
-    print(speed.display) // "50 kmph"
+    print(speed.display) // "50 km/h"
 }
 ```
 
@@ -74,14 +114,14 @@ dependencies: [
 
 Supports macOS 13+ and iOS 16+.
 
-The package includes a prebuilt universal static XCFramework (`arm64` + `x86_64`) generated via Mozilla UniFFI, so consumers do not need Rust installed.
+The package includes a prebuilt universal static XCFramework (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed.
 
 ## Development
 
-Rebuilding the Rust bindings and XCFramework requires Rust and both Apple targets:
+Rebuilding the Rust bindings and XCFramework requires Rust and the Apple targets:
 
 ```bash
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 ./scripts/build-xcframework.sh
 swift test
 ```
