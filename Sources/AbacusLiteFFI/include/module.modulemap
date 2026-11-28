@@ -1,0 +1,4 @@
+module abacus_lite_ffiFFI {
+    header "abacus_lite_ffiFFI.h"
+    export *
+}
