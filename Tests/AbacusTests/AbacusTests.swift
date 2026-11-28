@@ -25,11 +25,16 @@ final class AbacusTests: XCTestCase {
         XCTAssertEqual(result.scalarValue, 50.0)
         XCTAssertEqual(result.unit, "J")
 
+        // Fast paths agree with full evaluate
+        XCTAssertEqual(try abacus.eval("10 N * 5 m"), "50 J")
+        XCTAssertEqual(try abacus.scalar("10 N * 5 m"), 50.0)
+
         // Standard arithmetic
         let standard = try abacus.evaluate("2 + 3 * 4")
         XCTAssertEqual(standard.display, "14")
         XCTAssertEqual(standard.scalarValue, 14.0)
         XCTAssertEqual(standard.kind, .scalar)
+        XCTAssertNil(standard.unit)
 
         // Mathematical constants
         let piResult = try abacus.evaluate("pi * 2")
@@ -41,10 +46,22 @@ final class AbacusTests: XCTestCase {
         }
     }
 
+    // MARK: - Lock-Free Shared One-Shot API
+
+    func testSharedOneShotEvaluation() throws {
+        XCTAssertEqual(try Abacus.eval("10 N * 5 m"), "50 J")
+        XCTAssertEqual(try Abacus.scalar("2 + 3 * 4"), 14.0)
+
+        let res = try Abacus.evaluate("1 km to m")
+        XCTAssertEqual(res.display, "1000 m")
+        XCTAssertEqual(res.unit, "m")
+        XCTAssertEqual(res.scalarValue, 1000.0)
+
+        let lenient = try Abacus.evaluateLenient("50 + 20 +")
+        XCTAssertEqual(lenient.display, "70")
+    }
+
     // MARK: - Unit Display Simplification
-    //
-    // The engine's own tests cover display formatting; these check that the `unit` and
-    // `scalarValue` fields bridged over FFI agree with the display string.
 
     func testSameDimensionUnitConsolidation() throws {
         let product = try abacus.evaluate("2 ft * 6 in")
@@ -64,11 +81,23 @@ final class AbacusTests: XCTestCase {
         XCTAssertEqual(result.scalarValue, 1.0)
     }
 
-    func testDenominatorOnlyUnitIsBridged() throws {
-        let result = try abacus.evaluate("1 / 5 s to 1/s")
-        XCTAssertEqual(result.display, "0.2 1/s")
-        XCTAssertEqual(result.unit, "1/s")
-        XCTAssertEqual(result.scalarValue, 0.2)
+    func testDenominatorOnlyUnitStyles() throws {
+        // Default UnitStyle is .mixed (negative exponents for pure reciprocals)
+        let mixed = try abacus.evaluate("1 / 5 s to 1/s")
+        XCTAssertEqual(mixed.display, "0.2 s^-1")
+        XCTAssertEqual(mixed.unit, "s^-1")
+        XCTAssertEqual(mixed.scalarValue, 0.2)
+
+        // Fractional UnitStyle renders pure reciprocals as 1/<unit>
+        abacus.unitStyle = .fractional
+        let fractional = try abacus.evaluate("1 / 5 s to 1/s")
+        XCTAssertEqual(fractional.display, "0.2 1/s")
+        XCTAssertEqual(fractional.unit, "1/s")
+        XCTAssertEqual(fractional.scalarValue, 0.2)
+
+        // Exponential UnitStyle always uses powers
+        abacus.unitStyle = .exponential
+        XCTAssertEqual(try abacus.eval("3 m/s"), "3 m*s^-1")
     }
 
     func testCurrencyProductsAreNotConvertedAtExchangeRate() throws {
@@ -91,6 +120,111 @@ final class AbacusTests: XCTestCase {
         let forceDist = try abacus.evaluate("[10 N, 20 N] * [2 m, 5 m]")
         XCTAssertEqual(forceDist.display, "[20 J, 100 J]")
         XCTAssertEqual(forceDist.kind, .interval)
+    }
+
+    // MARK: - Number Bases, Compound Units & Lenient Mode
+
+    func testNumberBasesAndRadixConversions() throws {
+        XCTAssertEqual(try abacus.eval("0xFF + 1"), "256")
+        XCTAssertEqual(try abacus.eval("0b1010_0101"), "165")
+        XCTAssertEqual(try abacus.eval("255 in hex"), "0xff")
+        XCTAssertEqual(try abacus.eval("255 in bin"), "0b11111111")
+        XCTAssertEqual(try abacus.eval("255 in oct"), "0o377")
+    }
+
+    func testLenientEvaluationAndCompoundUnits() throws {
+        XCTAssertEqual(try abacus.evalLenient("what is 15% of $84?"), "$12.60")
+        XCTAssertEqual(try abacus.evalLenient("1,250,000 * 1.08"), "1350000")
+        XCTAssertEqual(try abacus.evalLenient("50 + 20 +"), "70")
+        XCTAssertEqual(try abacus.evalLenient("sqrt(144"), "12")
+
+        XCTAssertEqual(
+            try abacus.evalCompound("5000 s", units: ["h", "min", "s"]),
+            "1 h 23 min 20 s"
+        )
+    }
+
+    // MARK: - Compiled Expressions (Bytecode VM)
+
+    func testCompiledExpressionEvaluation() throws {
+        abacus.setVariable("x", value: 0.0)
+        let expr = try abacus.compile("x^2 + 2*x + 1")
+        XCTAssertEqual(expr.source(), "x^2 + 2*x + 1")
+
+        var results = [Double]()
+        for x in [0.0, 1.0, 2.0, 3.0] {
+            abacus.setVariable("x", value: x)
+            if let val = try abacus.scalar(expr) {
+                results.append(val)
+            }
+        }
+        XCTAssertEqual(results, [1.0, 4.0, 9.0, 16.0])
+        XCTAssertEqual(try abacus.eval(expr), "16")
+    }
+
+    // MARK: - Configuration, Timezones & Formatting
+
+    func testConfigurationAndFormatting() throws {
+        abacus.angleMode = .degrees
+        XCTAssertEqual(abacus.angleMode, .degrees)
+        XCTAssertEqual(try XCTUnwrap(try abacus.scalar("sin(90)")), 1.0, accuracy: 1e-12)
+
+        abacus.thousandsSeparator = true
+        XCTAssertTrue(abacus.thousandsSeparator)
+        XCTAssertEqual(try abacus.eval("1234567.89"), "1,234,567.89")
+
+        abacus.thousandsSeparator = false
+        abacus.notation = .engineering
+        XCTAssertEqual(try abacus.eval("45000"), "45e3")
+        abacus.notation = .standard
+
+        abacus.decimalPlaces = 2
+        XCTAssertEqual(try abacus.eval("10 / 3"), "3.33")
+        abacus.decimalPlaces = nil
+
+        abacus.enableCommonSpeedOverrides()
+        XCTAssertEqual(try abacus.eval("60 miles per hour"), "60 mph")
+
+        abacus.strictDimensions = true
+        XCTAssertThrowsError(try abacus.evaluate("5 m + 5")) { error in
+            guard case AbacusFfiError.IncompatibleDimensions = error else {
+                XCTFail("Expected IncompatibleDimensions, got: \(error)")
+                return
+            }
+        }
+    }
+
+    func testTimezonesAndCityAliases() throws {
+        // City / IANA timezone conversion
+        let tokyo = try abacus.eval("2026-08-07 14:00 UTC in Tokyo")
+        XCTAssertTrue(tokyo.contains("23:00:00"), "Expected 23:00:00 in Tokyo, got: \(tokyo)")
+
+        // Foundation TimeZone integration
+        let fixedTZ = try XCTUnwrap(TimeZone(secondsFromGMT: -5 * 3600))
+        let tzAbacus = Abacus(timeZone: fixedTZ)
+        let localDate = try tzAbacus.evaluate("2026-08-07 10:00")
+        XCTAssertEqual(localDate.kind, .date)
+        XCTAssertTrue(localDate.display.contains("10:00:00"))
+
+        // Named string timezone configuration
+        try abacus.setDefaultTimezone("EST")
+        let estDate = try abacus.eval("2026-08-07 10:00")
+        XCTAssertTrue(estDate.contains("EST"), "Expected EST in output: \(estDate)")
+    }
+
+    // MARK: - Editor Helpers (Highlighting & Completions)
+
+    func testHighlightAndCompletions() {
+        let spans = abacus.highlight("10 km + 5 m")
+        XCTAssertFalse(spans.isEmpty)
+        XCTAssertTrue(spans.contains { $0.kind == .number })
+        XCTAssertTrue(spans.contains { $0.kind == .unit })
+        XCTAssertTrue(spans.contains { $0.kind == .operator })
+
+        let line = "10 km in "
+        let completion = abacus.completions(for: line, cursor: line.endIndex)
+        XCTAssertEqual(completion.startByte, UInt32(line.utf8.count))
+        XCTAssertTrue(completion.items.contains { $0.name == "m" && $0.kind == .unit })
     }
 
     // MARK: - Currency & Unit Conversions
@@ -125,6 +259,10 @@ final class AbacusTests: XCTestCase {
         XCTAssertEqual(customEur.display, "50 EUR")
         XCTAssertEqual(customEur.scalarValue, 50.0)
 
+        // Direct single-currency rate override
+        abacus.setCurrencyRate("EUR", ratePerUSD: 0.25)
+        XCTAssertEqual(try abacus.eval("100 USD in EUR"), "25 EUR")
+
         // CurrencySync endpoint configuration
         XCTAssertEqual(CurrencySync.defaultEndpoint.absoluteString, "https://api.frankfurter.dev/v1/latest?base=USD")
     }
@@ -158,6 +296,15 @@ final class AbacusTests: XCTestCase {
             }
             XCTAssertEqual(name, "foo")
         }
+
+        // Unknown function
+        XCTAssertThrowsError(try abacus.evaluate("notafunc(5)")) { error in
+            guard case AbacusFfiError.UnknownFunction(let name) = error else {
+                XCTFail("Expected UnknownFunction, got: \(error)")
+                return
+            }
+            XCTAssertEqual(name, "notafunc")
+        }
     }
 
     // MARK: - Variables & Reset
@@ -183,7 +330,7 @@ final class AbacusTests: XCTestCase {
 
     // MARK: - Actor Session & Concurrency
 
-    func testAbacusSessionActor() async throws {
+    func testAbacusSessionActorAndConcurrentReads() async throws {
         let session = AbacusSession()
 
         let res1 = try await session.evaluate("10 N * 5 m")
@@ -192,20 +339,26 @@ final class AbacusTests: XCTestCase {
         let scalarVal = try await session.scalar("100 + 200")
         XCTAssertEqual(scalarVal, 300.0)
 
-        // Concurrent execution across multiple tasks
-        try await withThrowingTaskGroup(of: String.self) { group in
-            for i in 1...10 {
+        await session.setVariable("x", value: 0.0)
+        let compiled = try await session.compile("x * 10")
+        await session.setVariable("x", value: 7.0)
+        let compiledVal = try await session.scalar(compiled)
+        XCTAssertEqual(compiledVal, 70.0)
+
+        // Concurrent read-only evaluations on a single shared Abacus instance (RwLock)
+        let sharedInstance = Abacus()
+        try await withThrowingTaskGroup(of: Double?.self) { group in
+            for i in 1...20 {
                 group.addTask {
-                    let calc = Abacus()
-                    return try calc.eval("\(i) * 10")
+                    try sharedInstance.scalar("\(i) * 10")
                 }
             }
 
-            var results = [String]()
+            var sum = 0.0
             for try await val in group {
-                results.append(val)
+                sum += val ?? 0.0
             }
-            XCTAssertEqual(results.count, 10)
+            XCTAssertEqual(sum, 2100.0, accuracy: 1e-9)
         }
     }
 }
