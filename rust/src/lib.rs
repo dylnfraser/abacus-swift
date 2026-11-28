@@ -190,12 +190,14 @@ impl From<abacus::UnitStyle> for UnitStyle {
 }
 
 /// Interval formatting style (`[a, b]` vs `a..b`).
+#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntervalStyle {
     Bracket,
     Range,
 }
 
+#[cfg(feature = "full")]
 impl From<IntervalStyle> for abacus::IntervalStyle {
     fn from(s: IntervalStyle) -> Self {
         match s {
@@ -205,6 +207,7 @@ impl From<IntervalStyle> for abacus::IntervalStyle {
     }
 }
 
+#[cfg(feature = "full")]
 impl From<abacus::IntervalStyle> for IntervalStyle {
     fn from(s: abacus::IntervalStyle) -> Self {
         match s {
@@ -281,6 +284,7 @@ impl From<abacus::WeekendDays> for WeekendDays {
 }
 
 /// Semantic category of a syntax-highlighted byte range.
+#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HighlightKind {
     Number,
@@ -293,6 +297,7 @@ pub enum HighlightKind {
     Error,
 }
 
+#[cfg(feature = "full")]
 impl From<abacus::editor::HighlightKind> for HighlightKind {
     fn from(k: abacus::editor::HighlightKind) -> Self {
         match k {
@@ -309,6 +314,7 @@ impl From<abacus::editor::HighlightKind> for HighlightKind {
 }
 
 /// A highlighted UTF-8 byte range within an expression.
+#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HighlightSpan {
     pub start: u32,
@@ -317,6 +323,7 @@ pub struct HighlightSpan {
 }
 
 /// Category of an autocomplete candidate.
+#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionKind {
     Variable,
@@ -325,6 +332,7 @@ pub enum CompletionKind {
     Unit,
 }
 
+#[cfg(feature = "full")]
 impl From<abacus::editor::CompletionKind> for CompletionKind {
     fn from(k: abacus::editor::CompletionKind) -> Self {
         match k {
@@ -337,6 +345,7 @@ impl From<abacus::editor::CompletionKind> for CompletionKind {
 }
 
 /// A single tab-completion candidate.
+#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
 pub struct CompletionItem {
     pub name: String,
@@ -345,6 +354,7 @@ pub struct CompletionItem {
 }
 
 /// Autocomplete results and the UTF-8 byte offset where replacement begins.
+#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
 pub struct CompletionResult {
     pub start_byte: u32,
@@ -361,7 +371,7 @@ pub struct CalculationResult {
     pub unit: Option<String>,
 }
 
-/// A pre-compiled expression for fast repeated evaluation via the bytecode VM.
+/// A pre-compiled expression for fast repeated evaluation.
 #[derive(uniffi::Object)]
 pub struct CompiledExpression {
     inner: abacus::Expr,
@@ -419,12 +429,14 @@ fn build_calculation_result(
             Some(val.amount()),
             render_unit_styled(&val.unit.display, style),
         ),
+        #[cfg(feature = "full")]
         abacus::EvalResult::Interval(interval) => (
             ResultKind::Interval,
             None,
             render_unit_styled(&interval.lo.unit.display, style),
         ),
         abacus::EvalResult::Date(_) => (ResultKind::Date, None, None),
+        #[cfg(feature = "full")]
         abacus::EvalResult::Hash(_) => (ResultKind::Hash, None, None),
     };
 
@@ -477,7 +489,7 @@ pub fn eval_lenient_shared(expr: &str) -> Result<CalculationResult, AbacusFfiErr
 }
 
 /// Thread-safe wrapper around `abacus::Abacus` backed by a read-write lock so concurrent
-/// read-only evaluations, highlighting, and completions run in parallel.
+/// read-only evaluations run in parallel.
 #[derive(uniffi::Object)]
 pub struct AbacusEngine {
     inner: RwLock<abacus::Abacus>,
@@ -596,7 +608,7 @@ impl AbacusEngine {
         Ok(engine.eval_compound(expr, &unit_refs)?)
     }
 
-    // MARK: - Compiled Expressions (Bytecode VM)
+    // MARK: - Compiled Expressions
 
     /// Compiles an expression once for fast repeated evaluation against changing variables/settings.
     pub fn compile(&self, expr: &str) -> Result<Arc<CompiledExpression>, AbacusFfiError> {
@@ -646,38 +658,6 @@ impl AbacusEngine {
             .map_err(|e| AbacusFfiError::LockError(e.to_string()))?;
         let eval_res = engine.eval_compiled(&compiled.inner)?;
         Ok(extract_scalar(&eval_res))
-    }
-
-    // MARK: - Editor Helpers (Syntax Highlighting & Completion)
-
-    /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
-    pub fn highlight(&self, expr: &str) -> Vec<HighlightSpan> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        abacus::editor::highlight(&engine, expr)
-            .into_iter()
-            .map(|(span, kind)| HighlightSpan {
-                start: span.start as u32,
-                end: span.end as u32,
-                kind: kind.into(),
-            })
-            .collect()
-    }
-
-    /// Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
-    pub fn completions(&self, line: &str, cursor_byte: u32) -> CompletionResult {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        let (start, items) = abacus::editor::completions(&engine, line, cursor_byte as usize);
-        CompletionResult {
-            start_byte: start as u32,
-            items: items
-                .into_iter()
-                .map(|c| CompletionItem {
-                    name: c.name,
-                    kind: c.kind.into(),
-                    detail: c.detail,
-                })
-                .collect(),
-        }
     }
 
     // MARK: - Variables & Currencies
@@ -774,26 +754,6 @@ impl AbacusEngine {
         engine.decimal_places().map(|p| p as u32)
     }
 
-    pub fn set_significant_figures(&self, sig_figs: Option<u32>) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_significant_figures(sig_figs.map(|s| s as usize));
-    }
-
-    pub fn significant_figures(&self) -> Option<u32> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.significant_figures().map(|s| s as u32)
-    }
-
-    pub fn set_follow_significant_figures(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_follow_significant_figures(enabled);
-    }
-
-    pub fn follow_significant_figures(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.follow_significant_figures()
-    }
-
     pub fn set_strict_dimensions(&self, strict: bool) {
         let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
         engine.set_strict_dimensions(strict);
@@ -832,16 +792,6 @@ impl AbacusEngine {
     pub fn snap_cancellation(&self) -> bool {
         let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
         engine.snap_cancellation()
-    }
-
-    pub fn set_interval_style(&self, style: Option<IntervalStyle>) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_interval_style(style.map(Into::into));
-    }
-
-    pub fn interval_style(&self) -> Option<IntervalStyle> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.interval_style().map(Into::into)
     }
 
     pub fn set_date_format(&self, format: DateFormat) {
@@ -901,5 +851,69 @@ impl AbacusEngine {
     pub fn clear_unit_display_overrides(&self) {
         let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
         engine.clear_unit_display_overrides();
+    }
+}
+
+#[cfg(feature = "full")]
+#[uniffi::export]
+impl AbacusEngine {
+    /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+    pub fn highlight(&self, expr: &str) -> Vec<HighlightSpan> {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        abacus::editor::highlight(&engine, expr)
+            .into_iter()
+            .map(|(span, kind)| HighlightSpan {
+                start: span.start as u32,
+                end: span.end as u32,
+                kind: kind.into(),
+            })
+            .collect()
+    }
+
+    /// Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+    pub fn completions(&self, line: &str, cursor_byte: u32) -> CompletionResult {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let (start, items) = abacus::editor::completions(&engine, line, cursor_byte as usize);
+        CompletionResult {
+            start_byte: start as u32,
+            items: items
+                .into_iter()
+                .map(|c| CompletionItem {
+                    name: c.name,
+                    kind: c.kind.into(),
+                    detail: c.detail,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn set_significant_figures(&self, sig_figs: Option<u32>) {
+        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        engine.set_significant_figures(sig_figs.map(|s| s as usize));
+    }
+
+    pub fn significant_figures(&self) -> Option<u32> {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        engine.significant_figures().map(|s| s as u32)
+    }
+
+    pub fn set_follow_significant_figures(&self, enabled: bool) {
+        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        engine.set_follow_significant_figures(enabled);
+    }
+
+    pub fn follow_significant_figures(&self) -> bool {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        engine.follow_significant_figures()
+    }
+
+    pub fn set_interval_style(&self, style: Option<IntervalStyle>) {
+        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        engine.set_interval_style(style.map(Into::into));
+    }
+
+    pub fn interval_style(&self) -> Option<IntervalStyle> {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        engine.interval_style().map(Into::into)
     }
 }

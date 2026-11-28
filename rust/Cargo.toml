@@ -1,3 +1,6 @@
+[workspace]
+members = ["lite"]
+
 [package]
 name = "abacus_ffi"
 version = "0.2.0"
@@ -13,6 +16,9 @@ path = "uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [features]
+default = ["full"]
+# Full abacus feature set (intervals, hash-results, sig-figs, editor, stats, etc.).
+full = []
 # Only enabled when running `uniffi-bindgen` on the host so CLI dependencies
 # (clap, askama, etc.) are never compiled into the Apple static libraries.
 bindgen = ["uniffi/cli"]
@@ -34,3 +40,8 @@ strip = "debuginfo"
 debug = 0
 incremental = false
 overflow-checks = false
+
+[profile.release-small]
+inherits = "release"
+opt-level = "z"
+panic = "abort"

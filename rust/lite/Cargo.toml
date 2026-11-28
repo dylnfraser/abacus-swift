@@ -1,0 +1,18 @@
+[package]
+name = "abacus_lite_ffi"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+name = "abacus_lite_ffi"
+path = "../src/lib.rs"
+
+[features]
+full = []
+
+[dependencies]
+# Lightweight launcher preset: units, currencies, date (with city/IANA timezones), and number-scales.
+abacus = { git = "https://github.com/dylnfraser/abacus", rev = "b0975f7a691de6a4f9c9c587232d441671812d34", default-features = false, features = ["launcher"] }
+uniffi = "0.28"
+thiserror = "1.0"

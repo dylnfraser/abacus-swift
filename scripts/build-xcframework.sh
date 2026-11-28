@@ -1,14 +1,63 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Determine repository root directory
+# Usage:
+#   ./scripts/build-xcframework.sh [--variant full|lite|all] [--small]
+#
+# Options:
+#   --variant full|lite|all   Which XCFramework variant(s) to build (default: all)
+#   --full                    Shorthand for --variant full
+#   --lite                    Shorthand for --variant lite
+#   --small                   Use `release-small` (opt-level = "z", panic = "abort") for the `full`
+#                             variant too. The `lite` variant always uses `release-small` with
+#                             nightly `-Z build-std=std,panic_abort` and `-C panic=immediate-abort`.
+
+VARIANT="all"
+SMALL_FULL=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --variant)
+            VARIANT="${2:-}"
+            shift 2
+            ;;
+        --full)
+            VARIANT="full"
+            shift
+            ;;
+        --lite)
+            VARIANT="lite"
+            shift
+            ;;
+        --small)
+            SMALL_FULL=true
+            shift
+            ;;
+        -h|--help)
+            sed -n '3,13p' "$0"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "${VARIANT}" in
+    full|lite|all) ;;
+    *)
+        echo "Invalid --variant '${VARIANT}' (expected: full, lite, or all)" >&2
+        exit 1
+        ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-echo "==> Building abacus-swift XCFramework for macOS and iOS"
+echo "==> Building abacus-swift XCFramework(s) for macOS and iOS (variant: ${VARIANT})"
 echo "    Repository root: ${REPO_ROOT}"
 
-# Ensure required rustup targets are installed
 REQUIRED_TARGETS=(
     "aarch64-apple-darwin"
     "x86_64-apple-darwin"
@@ -17,74 +66,119 @@ REQUIRED_TARGETS=(
     "x86_64-apple-ios"
 )
 
-for target in "${REQUIRED_TARGETS[@]}"; do
-    if ! rustup target list --installed | grep -q "^${target}$"; then
-        echo "==> Adding rustup target: ${target}"
-        rustup target add "${target}"
-    fi
-done
-
-# Build release libraries only (`--lib`, without the `bindgen` feature) for all Apple targets
-echo "==> Compiling Rust library targets (release)..."
-(
-    cd "${REPO_ROOT}/rust"
+if [[ "${VARIANT}" == "full" || "${VARIANT}" == "all" ]]; then
     for target in "${REQUIRED_TARGETS[@]}"; do
-        echo "    Building ${target}..."
-        cargo build --locked --release --lib --target "${target}"
+        if ! rustup target list --installed | grep -q "^${target}$"; then
+            echo "==> Adding rustup target: ${target}"
+            rustup target add "${target}"
+        fi
     done
-)
+fi
 
-# Prepare directories
-UNIVERSAL_DIR="${REPO_ROOT}/rust/target/universal"
-mkdir -p "${UNIVERSAL_DIR}/macos" "${UNIVERSAL_DIR}/iossim" "${UNIVERSAL_DIR}/ios"
+if [[ "${VARIANT}" == "lite" || "${VARIANT}" == "all" ]]; then
+    if ! rustup toolchain list | grep -q "^nightly"; then
+        echo "==> Installing Rust nightly toolchain with rust-src for AbacusLite..."
+        rustup toolchain install nightly --component rust-src
+    elif ! rustup component list --toolchain nightly --installed | grep -q "^rust-src"; then
+        echo "==> Adding rust-src component to nightly toolchain..."
+        rustup component add rust-src --toolchain nightly
+    fi
+fi
 
-echo "==> Creating macOS universal static library..."
-lipo -create \
-    "${REPO_ROOT}/rust/target/aarch64-apple-darwin/release/libabacus_ffi.a" \
-    "${REPO_ROOT}/rust/target/x86_64-apple-darwin/release/libabacus_ffi.a" \
-    -output "${UNIVERSAL_DIR}/macos/libabacus_ffi.a"
+build_variant() {
+    local pkg="$1"
+    local lib_name="$2"
+    local profile="$3"
+    local rs_dir="$4"
+    local ffi_dir="$5"
+    local xcfw_name="$6"
+    local use_nightly_build_std="$7"
 
-echo "==> Creating iOS Simulator universal static library..."
-lipo -create \
-    "${REPO_ROOT}/rust/target/aarch64-apple-ios-sim/release/libabacus_ffi.a" \
-    "${REPO_ROOT}/rust/target/x86_64-apple-ios/release/libabacus_ffi.a" \
-    -output "${UNIVERSAL_DIR}/iossim/libabacus_ffi.a"
+    echo ""
+    if [[ "${use_nightly_build_std}" == "true" ]]; then
+        echo "==> Compiling ${pkg} (nightly release-small + build-std + panic=immediate-abort)..."
+    else
+        echo "==> Compiling ${pkg} (profile: ${profile})..."
+    fi
+    (
+        cd "${REPO_ROOT}/rust"
+        for target in "${REQUIRED_TARGETS[@]}"; do
+            echo "    Building ${pkg} for ${target}..."
+            if [[ "${use_nightly_build_std}" == "true" ]]; then
+                RUSTFLAGS="-Z unstable-options -C panic=immediate-abort" \
+                    cargo +nightly build --locked \
+                    --profile "${profile}" \
+                    --package "${pkg}" \
+                    --lib \
+                    --target "${target}" \
+                    -Z build-std=std,panic_abort
+            else
+                cargo build --locked \
+                    --profile "${profile}" \
+                    --package "${pkg}" \
+                    --lib \
+                    --target "${target}"
+            fi
+        done
+    )
 
-echo "==> Preparing iOS Device static library..."
-cp "${REPO_ROOT}/rust/target/aarch64-apple-ios/release/libabacus_ffi.a" "${UNIVERSAL_DIR}/ios/libabacus_ffi.a"
+    local universal_dir="${REPO_ROOT}/rust/target/universal/${pkg}"
+    mkdir -p "${universal_dir}/macos" "${universal_dir}/iossim" "${universal_dir}/ios"
 
-# Generate Swift bindings using uniffi-bindgen (with the `bindgen` feature on host only)
-echo "==> Generating UniFFI Swift bindings into Sources/AbacusRS..."
-mkdir -p "${REPO_ROOT}/Sources/AbacusRS"
-(
-    cd "${REPO_ROOT}/rust"
-    cargo run --locked --features bindgen --bin uniffi-bindgen -- \
-        generate \
-        --library "${REPO_ROOT}/rust/target/aarch64-apple-darwin/release/libabacus_ffi.dylib" \
-        --language swift \
-        --out-dir "${REPO_ROOT}/Sources/AbacusRS"
-)
+    echo "==> Creating macOS universal static library (${pkg})..."
+    lipo -create \
+        "${REPO_ROOT}/rust/target/aarch64-apple-darwin/${profile}/lib${lib_name}.a" \
+        "${REPO_ROOT}/rust/target/x86_64-apple-darwin/${profile}/lib${lib_name}.a" \
+        -output "${universal_dir}/macos/lib${lib_name}.a"
 
-# Prepare C headers and modulemap for xcframework
-HEADERS_DIR="${UNIVERSAL_DIR}/headers"
-rm -rf "${HEADERS_DIR}"
-mkdir -p "${HEADERS_DIR}"
+    echo "==> Creating iOS Simulator universal static library (${pkg})..."
+    lipo -create \
+        "${REPO_ROOT}/rust/target/aarch64-apple-ios-sim/${profile}/lib${lib_name}.a" \
+        "${REPO_ROOT}/rust/target/x86_64-apple-ios/${profile}/lib${lib_name}.a" \
+        -output "${universal_dir}/iossim/lib${lib_name}.a"
 
-cp "${REPO_ROOT}/Sources/AbacusRS/abacus_ffiFFI.h" "${HEADERS_DIR}/"
-cp "${REPO_ROOT}/Sources/AbacusRS/abacus_ffiFFI.modulemap" "${HEADERS_DIR}/module.modulemap"
+    echo "==> Preparing iOS Device static library (${pkg})..."
+    cp "${REPO_ROOT}/rust/target/aarch64-apple-ios/${profile}/lib${lib_name}.a" \
+        "${universal_dir}/ios/lib${lib_name}.a"
 
-# Create XCFramework supporting macOS, iOS Simulator, and iOS Device
-echo "==> Creating Frameworks/Abacus.xcframework..."
-rm -rf "${REPO_ROOT}/Frameworks/Abacus.xcframework"
-mkdir -p "${REPO_ROOT}/Frameworks"
+    echo "==> Generating UniFFI Swift bindings into ${rs_dir} and C headers into ${ffi_dir}/include..."
+    local bindgen_dir="${universal_dir}/bindgen"
+    rm -rf "${bindgen_dir}"
+    mkdir -p "${bindgen_dir}" "${REPO_ROOT}/${rs_dir}" "${REPO_ROOT}/${ffi_dir}/include"
+    (
+        cd "${REPO_ROOT}/rust"
+        cargo run --locked --package abacus_ffi --features bindgen --bin uniffi-bindgen -- \
+            generate \
+            --library "${REPO_ROOT}/rust/target/aarch64-apple-darwin/${profile}/lib${lib_name}.dylib" \
+            --language swift \
+            --out-dir "${bindgen_dir}"
+    )
 
-xcodebuild -create-xcframework \
-    -library "${UNIVERSAL_DIR}/macos/libabacus_ffi.a" \
-    -headers "${HEADERS_DIR}" \
-    -library "${UNIVERSAL_DIR}/iossim/libabacus_ffi.a" \
-    -headers "${HEADERS_DIR}" \
-    -library "${UNIVERSAL_DIR}/ios/libabacus_ffi.a" \
-    -headers "${HEADERS_DIR}" \
-    -output "${REPO_ROOT}/Frameworks/Abacus.xcframework"
+    cp "${bindgen_dir}/${lib_name}.swift" "${REPO_ROOT}/${rs_dir}/"
+    cp "${bindgen_dir}/${lib_name}FFI.h" "${REPO_ROOT}/${ffi_dir}/include/"
+    cp "${bindgen_dir}/${lib_name}FFI.modulemap" "${REPO_ROOT}/${ffi_dir}/include/module.modulemap"
 
-echo "==> Successfully created universal macOS & iOS Frameworks/Abacus.xcframework!"
+    echo "==> Creating Frameworks/${xcfw_name}..."
+    rm -rf "${REPO_ROOT}/Frameworks/${xcfw_name}"
+    mkdir -p "${REPO_ROOT}/Frameworks"
+
+    xcodebuild -create-xcframework \
+        -library "${universal_dir}/macos/lib${lib_name}.a" \
+        -library "${universal_dir}/iossim/lib${lib_name}.a" \
+        -library "${universal_dir}/ios/lib${lib_name}.a" \
+        -output "${REPO_ROOT}/Frameworks/${xcfw_name}"
+
+    echo "==> Successfully created Frameworks/${xcfw_name}!"
+}
+
+if [[ "${VARIANT}" == "full" || "${VARIANT}" == "all" ]]; then
+    FULL_PROFILE="release"
+    if [[ "${SMALL_FULL}" == true ]]; then
+        FULL_PROFILE="release-small"
+    fi
+    build_variant "abacus_ffi" "abacus_ffi" "${FULL_PROFILE}" "Sources/AbacusRS" "Sources/AbacusFFI" "Abacus.xcframework" "false"
+fi
+
+if [[ "${VARIANT}" == "lite" || "${VARIANT}" == "all" ]]; then
+    build_variant "abacus_lite_ffi" "abacus_lite_ffi" "release-small" "Sources/AbacusLiteRS" "Sources/AbacusLiteFFI" "AbacusLite.xcframework" "true"
+fi
