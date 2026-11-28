@@ -11,6 +11,8 @@
 - Syntax highlighting (`highlight(_:)`) and dimension-aware autocomplete (`completions(for:cursor:)` / `completions(for:cursorByte:)`).
 - Full engine configuration API on `Abacus` and `AbacusSession`: `angleMode`, `notation`, `unitStyle`, `thousandsSeparator`, `decimalPlaces`, `significantFigures`, `followSignificantFigures`, `strictDimensions`, `autoDerivedUnits`, `implicitMultiplication`, `snapCancellation`, `intervalStyle`, `dateFormat`, `weekendDays`, `setDefaultTimezone(_:)` (accepting both strings and `Foundation.TimeZone`), `Abacus(timeZone:)`, speed/unit display overrides, and `setCurrencyRate(_:ratePerUSD:)`.
 - New `AbacusFfiError` cases: `UnknownFunction(String)` and `UnexpectedCharacter(String)`.
+- New `AbacusLite` SwiftPM product (`AbacusLite.xcframework`), built with `abacus`'s lightweight `launcher` preset (`units`, `currencies`, `date`, `number-scales`), `release-small` (`opt-level = "z"`, `panic = "abort"`), and nightly `-Z build-std=std,panic_abort` + `-C panic=immediate-abort`.
+- Added `--variant full|lite|all` (`--full`, `--lite`) and `--small` flags to `scripts/build-xcframework.sh`.
 
 ### Changed
 

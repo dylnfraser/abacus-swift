@@ -108,20 +108,41 @@ Add the package dependency to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/dylnfraser/abacus-swift.git", from: "0.1.0")
+    .package(url: "https://github.com/dylnfraser/abacus-swift.git", from: "0.2.0")
 ]
+```
+
+Then choose the product that fits your app:
+
+- **`Abacus`** — Full engine (units, scientific/humorous units, stats, distributions, hypothesis tests, linear regression, financial functions, intervals, significant figures, compiled bytecode VM, syntax highlighting & tab completion).
+- **`AbacusLite`** — Lightweight size-optimised preset (`units`, `currencies`, `date` with city/IANA timezones, `number-scales`, number bases, compound units, lenient mode, compiled expressions) built with `opt-level = "z"`, `panic = "abort"`, and nightly `build-std` + `panic=immediate-abort` for launchers, widgets, and extensions.
+
+```swift
+// Full engine
+.product(name: "Abacus", package: "abacus-swift")
+
+// Lightweight lite preset (same `Abacus` / `AbacusSession` Swift API)
+.product(name: "AbacusLite", package: "abacus-swift")
 ```
 
 Supports macOS 13+ and iOS 16+.
 
-The package includes a prebuilt universal static XCFramework (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed.
+The package includes prebuilt universal static XCFrameworks (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed.
 
 ## Development
 
-Rebuilding the Rust bindings and XCFramework requires Rust and the Apple targets:
+Rebuilding the Rust bindings and XCFrameworks requires Rust and the Apple targets (plus `nightly` with `rust-src` for `AbacusLite`):
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+# Build both Abacus.xcframework and AbacusLite.xcframework
 ./scripts/build-xcframework.sh
+
+# Or build a single variant (and optionally optimize the full variant for size with --small)
+./scripts/build-xcframework.sh --full
+./scripts/build-xcframework.sh --full --small
+./scripts/build-xcframework.sh --lite
+
 swift test
 ```
