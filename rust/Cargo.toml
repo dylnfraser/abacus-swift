@@ -1,6 +1,6 @@
 [package]
 name = "abacus_ffi"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [lib]
@@ -10,19 +10,27 @@ name = "abacus_ffi"
 [[bin]]
 name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# Only enabled when running `uniffi-bindgen` on the host so CLI dependencies
+# (clap, askama, etc.) are never compiled into the Apple static libraries.
+bindgen = ["uniffi/cli"]
 
 [dependencies]
 # Depend on github repository, pinned to an exact commit so rebuilt XCFrameworks are reproducible.
 # Bump `rev` (and run `cargo update -p abacus`) to pick up engine changes.
-abacus = { git = "https://github.com/dylnfraser/abacus", rev = "aa350827fc73640942c93830cb0039f86d50c453", features = [
-    "units",
-    "stats",
-    "distributions",
-    "date",
-    "financial",
-    "number-scales",
-    "currencies",
-    "live-rates",
-] }
-uniffi = { version = "0.28", features = ["cli"] }
+# `live-rates` (which shells out to `curl`) is intentionally omitted because Swift handles
+# live exchange rates natively via `URLSession` in `CurrencySync`.
+abacus = { git = "https://github.com/dylnfraser/abacus", rev = "b0975f7a691de6a4f9c9c587232d441671812d34" }
+uniffi = "0.28"
 thiserror = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+debug = 0
+incremental = false
+overflow-checks = false

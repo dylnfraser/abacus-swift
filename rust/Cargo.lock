@@ -4,12 +4,12 @@ version = 4
 
 [[package]]
 name = "abacus"
-version = "0.1.0"
-source = "git+https://github.com/dylnfraser/abacus?rev=aa350827fc73640942c93830cb0039f86d50c453#aa350827fc73640942c93830cb0039f86d50c453"
+version = "0.2.0"
+source = "git+https://github.com/dylnfraser/abacus?rev=b0975f7a691de6a4f9c9c587232d441671812d34#b0975f7a691de6a4f9c9c587232d441671812d34"
 
 [[package]]
 name = "abacus_ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "abacus",
  "thiserror",

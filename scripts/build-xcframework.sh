@@ -24,13 +24,13 @@ for target in "${REQUIRED_TARGETS[@]}"; do
     fi
 done
 
-# Build release static and dynamic libraries for all Apple targets
-echo "==> Compiling Rust targets (release)..."
+# Build release libraries only (`--lib`, without the `bindgen` feature) for all Apple targets
+echo "==> Compiling Rust library targets (release)..."
 (
     cd "${REPO_ROOT}/rust"
     for target in "${REQUIRED_TARGETS[@]}"; do
         echo "    Building ${target}..."
-        cargo build --locked --release --target "${target}"
+        cargo build --locked --release --lib --target "${target}"
     done
 )
 
@@ -53,12 +53,12 @@ lipo -create \
 echo "==> Preparing iOS Device static library..."
 cp "${REPO_ROOT}/rust/target/aarch64-apple-ios/release/libabacus_ffi.a" "${UNIVERSAL_DIR}/ios/libabacus_ffi.a"
 
-# Generate Swift bindings using uniffi-bindgen
+# Generate Swift bindings using uniffi-bindgen (with the `bindgen` feature on host only)
 echo "==> Generating UniFFI Swift bindings into Sources/AbacusRS..."
 mkdir -p "${REPO_ROOT}/Sources/AbacusRS"
 (
     cd "${REPO_ROOT}/rust"
-    cargo run --locked --bin uniffi-bindgen -- \
+    cargo run --locked --features bindgen --bin uniffi-bindgen -- \
         generate \
         --library "${REPO_ROOT}/rust/target/aarch64-apple-darwin/release/libabacus_ffi.dylib" \
         --language swift \
