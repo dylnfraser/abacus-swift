@@ -399,6 +399,38 @@ fileprivate class UniffiHandleMap<T> {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
+    typealias FfiType = Int32
+    typealias SwiftType = Int32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int32, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
@@ -409,6 +441,30 @@ fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
 
     public static func write(_ value: Double, into buf: inout [UInt8]) {
         writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterBool : FfiConverter {
+    typealias FfiType = Int8
+    typealias SwiftType = Bool
+
+    public static func lift(_ value: Int8) throws -> Bool {
+        return value != 0
+    }
+
+    public static func lower(_ value: Bool) -> Int8 {
+        return value ? 1 : 0
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Bool, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
     }
 }
 
@@ -457,9 +513,77 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 /**
- * Thread-safe wrapper around `abacus::Abacus`.
+ * Thread-safe wrapper around `abacus::Abacus` backed by a read-write lock so concurrent
+ * read-only evaluations, highlighting, and completions run in parallel.
  */
 public protocol AbacusEngineProtocol : AnyObject {
+    
+    func angleMode()  -> AngleMode
+    
+    func autoDerivedUnits()  -> Bool
+    
+    /**
+     * Clears all custom unit display overrides.
+     */
+    func clearUnitDisplayOverrides() 
+    
+    /**
+     * Removes all variables including standard mathematical constants.
+     */
+    func clearVariables() 
+    
+    /**
+     * Compiles an expression once for fast repeated evaluation against changing variables/settings.
+     */
+    func compile(expr: String) throws  -> CompiledExpression
+    
+    /**
+     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+     */
+    func completions(line: String, cursorByte: UInt32)  -> CompletionResult
+    
+    func dateFormat()  -> DateFormat
+    
+    func decimalPlaces()  -> UInt32?
+    
+    /**
+     * Enables common speed unit display overrides (`"mi/h"` -> `"mph"`, `"km/h"` -> `"kmph"`).
+     */
+    func enableCommonSpeedOverrides() 
+    
+    /**
+     * Fast path: evaluates a previously compiled expression to its display string.
+     */
+    func evalCompiledDisplay(compiled: CompiledExpression) throws  -> String
+    
+    /**
+     * Fast path: evaluates a previously compiled expression to its raw scalar number
+     * without formatting strings.
+     */
+    func evalCompiledScalar(compiled: CompiledExpression) throws  -> Double?
+    
+    /**
+     * Evaluates `expr` as a scalar and formats it broken down across `units`
+     * (e.g., `"5000 s"` across `["h", "min", "s"]` -> `"1 h 23 min 20 s"`).
+     */
+    func evalCompound(expr: String, units: [String]) throws  -> String
+    
+    /**
+     * Fast path: evaluates an expression or assignment and returns only the formatted display string,
+     * skipping separate unit rendering and record marshaling.
+     */
+    func evalDisplay(expr: String) throws  -> String
+    
+    /**
+     * Fast path for lenient evaluation returning only the formatted display string.
+     */
+    func evalLenientDisplay(expr: String) throws  -> String
+    
+    /**
+     * Fast path: evaluates an expression or assignment and returns only the raw scalar number,
+     * skipping display formatting and unit rendering completely.
+     */
+    func evalScalar(expr: String) throws  -> Double?
     
     /**
      * Evaluates a mathematical expression or variable assignment string.
@@ -467,19 +591,115 @@ public protocol AbacusEngineProtocol : AnyObject {
     func evaluate(expr: String) throws  -> CalculationResult
     
     /**
+     * Evaluates a previously compiled expression.
+     */
+    func evaluateCompiled(compiled: CompiledExpression) throws  -> CalculationResult
+    
+    /**
+     * Lenient "as-you-type" evaluation for live launcher/calculator UIs: strips conversational
+     * filler, removes thousands commas, auto-closes unmatched brackets, and trims trailing operators.
+     */
+    func evaluateLenient(expr: String) throws  -> CalculationResult
+    
+    func followSignificantFigures()  -> Bool
+    
+    /**
+     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+     */
+    func highlight(expr: String)  -> [HighlightSpan]
+    
+    func implicitMultiplication()  -> Bool
+    
+    func intervalStyle()  -> IntervalStyle?
+    
+    func notation()  -> Notation
+    
+    /**
+     * Removes a single variable by name.
+     */
+    func removeVariable(name: String) 
+    
+    /**
      * Resets user-defined variables back to standard mathematical constants (pi, e, tau, phi).
      */
     func resetVariables() 
+    
+    func setAngleMode(mode: AngleMode) 
+    
+    func setAutoDerivedUnits(enabled: Bool) 
+    
+    /**
+     * Sets the exchange rate for a single currency code in units per 1 USD (e.g. `"EUR"`, `0.86`).
+     */
+    func setCurrencyRate(code: String, ratePerUsd: Double) 
+    
+    func setDateFormat(format: DateFormat) 
+    
+    func setDecimalPlaces(places: UInt32?) 
+    
+    /**
+     * Sets the default timezone by abbreviation, city, IANA name, or UTC offset string
+     * (e.g. `"EST"`, `"Tokyo"`, `"America/New_York"`, `"+05:30"`). Pass `None` to reset to UTC.
+     */
+    func setDefaultTimezone(timezone: String?) throws 
+    
+    /**
+     * Sets the default timezone directly from a display name and fixed UTC offset in minutes.
+     */
+    func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32) 
+    
+    func setFollowSignificantFigures(enabled: Bool) 
+    
+    func setImplicitMultiplication(enabled: Bool) 
+    
+    func setIntervalStyle(style: IntervalStyle?) 
+    
+    func setNotation(notation: Notation) 
+    
+    func setSignificantFigures(sigFigs: UInt32?) 
+    
+    func setSnapCancellation(enabled: Bool) 
+    
+    func setStrictDimensions(strict: Bool) 
+    
+    func setThousandsSeparator(enabled: Bool) 
+    
+    /**
+     * Displays unit string `pattern` as `replacement` (e.g. `"mi/h"` -> `"mph"`).
+     */
+    func setUnitDisplayOverride(pattern: String, replacement: String) 
+    
+    func setUnitStyle(style: UnitStyle) 
+    
+    /**
+     * Sets a dimensionless scalar variable directly (avoids parsing; keeps compiled expressions valid).
+     */
+    func setVariableScalar(name: String, value: Double) 
+    
+    func setWeekendDays(weekend: WeekendDays) 
+    
+    func significantFigures()  -> UInt32?
+    
+    func snapCancellation()  -> Bool
+    
+    func strictDimensions()  -> Bool
+    
+    func thousandsSeparator()  -> Bool
+    
+    func unitStyle()  -> UnitStyle
     
     /**
      * Updates currency exchange rates from a JSON string matching the Frankfurter API response format.
      */
     func updateExchangeRates(jsonRates: String) throws 
     
+    func weekendDays()  -> WeekendDays
+    
 }
 
 /**
- * Thread-safe wrapper around `abacus::Abacus`.
+ * Thread-safe wrapper around `abacus::Abacus` backed by a read-write lock so concurrent
+ * read-only evaluations, highlighting, and completions run in parallel.
  */
 open class AbacusEngine:
     AbacusEngineProtocol {
@@ -542,6 +762,155 @@ public convenience init() {
     
 
     
+open func angleMode() -> AngleMode {
+    return try!  FfiConverterTypeAngleMode.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_angle_mode(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func autoDerivedUnits() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_auto_derived_units(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Clears all custom unit display overrides.
+     */
+open func clearUnitDisplayOverrides() {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_clear_unit_display_overrides(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Removes all variables including standard mathematical constants.
+     */
+open func clearVariables() {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_clear_variables(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Compiles an expression once for fast repeated evaluation against changing variables/settings.
+     */
+open func compile(expr: String)throws  -> CompiledExpression {
+    return try  FfiConverterTypeCompiledExpression.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_compile(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
+    /**
+     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+     */
+open func completions(line: String, cursorByte: UInt32) -> CompletionResult {
+    return try!  FfiConverterTypeCompletionResult.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_completions(self.uniffiClonePointer(),
+        FfiConverterString.lower(line),
+        FfiConverterUInt32.lower(cursorByte),$0
+    )
+})
+}
+    
+open func dateFormat() -> DateFormat {
+    return try!  FfiConverterTypeDateFormat.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_date_format(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func decimalPlaces() -> UInt32? {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_decimal_places(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Enables common speed unit display overrides (`"mi/h"` -> `"mph"`, `"km/h"` -> `"kmph"`).
+     */
+open func enableCommonSpeedOverrides() {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_enable_common_speed_overrides(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Fast path: evaluates a previously compiled expression to its display string.
+     */
+open func evalCompiledDisplay(compiled: CompiledExpression)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_compiled_display(self.uniffiClonePointer(),
+        FfiConverterTypeCompiledExpression.lower(compiled),$0
+    )
+})
+}
+    
+    /**
+     * Fast path: evaluates a previously compiled expression to its raw scalar number
+     * without formatting strings.
+     */
+open func evalCompiledScalar(compiled: CompiledExpression)throws  -> Double? {
+    return try  FfiConverterOptionDouble.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_compiled_scalar(self.uniffiClonePointer(),
+        FfiConverterTypeCompiledExpression.lower(compiled),$0
+    )
+})
+}
+    
+    /**
+     * Evaluates `expr` as a scalar and formats it broken down across `units`
+     * (e.g., `"5000 s"` across `["h", "min", "s"]` -> `"1 h 23 min 20 s"`).
+     */
+open func evalCompound(expr: String, units: [String])throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_compound(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),
+        FfiConverterSequenceString.lower(units),$0
+    )
+})
+}
+    
+    /**
+     * Fast path: evaluates an expression or assignment and returns only the formatted display string,
+     * skipping separate unit rendering and record marshaling.
+     */
+open func evalDisplay(expr: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_display(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
+    /**
+     * Fast path for lenient evaluation returning only the formatted display string.
+     */
+open func evalLenientDisplay(expr: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_lenient_display(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
+    /**
+     * Fast path: evaluates an expression or assignment and returns only the raw scalar number,
+     * skipping display formatting and unit rendering completely.
+     */
+open func evalScalar(expr: String)throws  -> Double? {
+    return try  FfiConverterOptionDouble.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_eval_scalar(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
     /**
      * Evaluates a mathematical expression or variable assignment string.
      */
@@ -554,12 +923,272 @@ open func evaluate(expr: String)throws  -> CalculationResult {
 }
     
     /**
+     * Evaluates a previously compiled expression.
+     */
+open func evaluateCompiled(compiled: CompiledExpression)throws  -> CalculationResult {
+    return try  FfiConverterTypeCalculationResult.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_evaluate_compiled(self.uniffiClonePointer(),
+        FfiConverterTypeCompiledExpression.lower(compiled),$0
+    )
+})
+}
+    
+    /**
+     * Lenient "as-you-type" evaluation for live launcher/calculator UIs: strips conversational
+     * filler, removes thousands commas, auto-closes unmatched brackets, and trims trailing operators.
+     */
+open func evaluateLenient(expr: String)throws  -> CalculationResult {
+    return try  FfiConverterTypeCalculationResult.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_evaluate_lenient(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
+open func followSignificantFigures() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_follow_significant_figures(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+     */
+open func highlight(expr: String) -> [HighlightSpan] {
+    return try!  FfiConverterSequenceTypeHighlightSpan.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_highlight(self.uniffiClonePointer(),
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+    
+open func implicitMultiplication() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_implicit_multiplication(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func intervalStyle() -> IntervalStyle? {
+    return try!  FfiConverterOptionTypeIntervalStyle.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_interval_style(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func notation() -> Notation {
+    return try!  FfiConverterTypeNotation.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_notation(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Removes a single variable by name.
+     */
+open func removeVariable(name: String) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_remove_variable(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),$0
+    )
+}
+}
+    
+    /**
      * Resets user-defined variables back to standard mathematical constants (pi, e, tau, phi).
      */
 open func resetVariables() {try! rustCall() {
     uniffi_abacus_ffi_fn_method_abacusengine_reset_variables(self.uniffiClonePointer(),$0
     )
 }
+}
+    
+open func setAngleMode(mode: AngleMode) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_angle_mode(self.uniffiClonePointer(),
+        FfiConverterTypeAngleMode.lower(mode),$0
+    )
+}
+}
+    
+open func setAutoDerivedUnits(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_auto_derived_units(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
+    )
+}
+}
+    
+    /**
+     * Sets the exchange rate for a single currency code in units per 1 USD (e.g. `"EUR"`, `0.86`).
+     */
+open func setCurrencyRate(code: String, ratePerUsd: Double) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_currency_rate(self.uniffiClonePointer(),
+        FfiConverterString.lower(code),
+        FfiConverterDouble.lower(ratePerUsd),$0
+    )
+}
+}
+    
+open func setDateFormat(format: DateFormat) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_date_format(self.uniffiClonePointer(),
+        FfiConverterTypeDateFormat.lower(format),$0
+    )
+}
+}
+    
+open func setDecimalPlaces(places: UInt32?) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_decimal_places(self.uniffiClonePointer(),
+        FfiConverterOptionUInt32.lower(places),$0
+    )
+}
+}
+    
+    /**
+     * Sets the default timezone by abbreviation, city, IANA name, or UTC offset string
+     * (e.g. `"EST"`, `"Tokyo"`, `"America/New_York"`, `"+05:30"`). Pass `None` to reset to UTC.
+     */
+open func setDefaultTimezone(timezone: String?)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_default_timezone(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(timezone),$0
+    )
+}
+}
+    
+    /**
+     * Sets the default timezone directly from a display name and fixed UTC offset in minutes.
+     */
+open func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_default_timezone_offset(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterInt32.lower(offsetMinutes),$0
+    )
+}
+}
+    
+open func setFollowSignificantFigures(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_follow_significant_figures(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
+    )
+}
+}
+    
+open func setImplicitMultiplication(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_implicit_multiplication(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
+    )
+}
+}
+    
+open func setIntervalStyle(style: IntervalStyle?) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_interval_style(self.uniffiClonePointer(),
+        FfiConverterOptionTypeIntervalStyle.lower(style),$0
+    )
+}
+}
+    
+open func setNotation(notation: Notation) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_notation(self.uniffiClonePointer(),
+        FfiConverterTypeNotation.lower(notation),$0
+    )
+}
+}
+    
+open func setSignificantFigures(sigFigs: UInt32?) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_significant_figures(self.uniffiClonePointer(),
+        FfiConverterOptionUInt32.lower(sigFigs),$0
+    )
+}
+}
+    
+open func setSnapCancellation(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_snap_cancellation(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
+    )
+}
+}
+    
+open func setStrictDimensions(strict: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_strict_dimensions(self.uniffiClonePointer(),
+        FfiConverterBool.lower(strict),$0
+    )
+}
+}
+    
+open func setThousandsSeparator(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_thousands_separator(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
+    )
+}
+}
+    
+    /**
+     * Displays unit string `pattern` as `replacement` (e.g. `"mi/h"` -> `"mph"`).
+     */
+open func setUnitDisplayOverride(pattern: String, replacement: String) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_unit_display_override(self.uniffiClonePointer(),
+        FfiConverterString.lower(pattern),
+        FfiConverterString.lower(replacement),$0
+    )
+}
+}
+    
+open func setUnitStyle(style: UnitStyle) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_unit_style(self.uniffiClonePointer(),
+        FfiConverterTypeUnitStyle.lower(style),$0
+    )
+}
+}
+    
+    /**
+     * Sets a dimensionless scalar variable directly (avoids parsing; keeps compiled expressions valid).
+     */
+open func setVariableScalar(name: String, value: Double) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_variable_scalar(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterDouble.lower(value),$0
+    )
+}
+}
+    
+open func setWeekendDays(weekend: WeekendDays) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_weekend_days(self.uniffiClonePointer(),
+        FfiConverterTypeWeekendDays.lower(weekend),$0
+    )
+}
+}
+    
+open func significantFigures() -> UInt32? {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_significant_figures(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func snapCancellation() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_snap_cancellation(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func strictDimensions() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_strict_dimensions(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func thousandsSeparator() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_thousands_separator(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func unitStyle() -> UnitStyle {
+    return try!  FfiConverterTypeUnitStyle.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_unit_style(self.uniffiClonePointer(),$0
+    )
+})
 }
     
     /**
@@ -570,6 +1199,13 @@ open func updateExchangeRates(jsonRates: String)throws  {try rustCallWithError(F
         FfiConverterString.lower(jsonRates),$0
     )
 }
+}
+    
+open func weekendDays() -> WeekendDays {
+    return try!  FfiConverterTypeWeekendDays.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_weekend_days(self.uniffiClonePointer(),$0
+    )
+})
 }
     
 
@@ -624,6 +1260,138 @@ public func FfiConverterTypeAbacusEngine_lift(_ pointer: UnsafeMutableRawPointer
 #endif
 public func FfiConverterTypeAbacusEngine_lower(_ value: AbacusEngine) -> UnsafeMutableRawPointer {
     return FfiConverterTypeAbacusEngine.lower(value)
+}
+
+
+
+
+/**
+ * A pre-compiled expression for fast repeated evaluation via the bytecode VM.
+ */
+public protocol CompiledExpressionProtocol : AnyObject {
+    
+    /**
+     * Returns the original source text of the compiled expression.
+     */
+    func source()  -> String
+    
+}
+
+/**
+ * A pre-compiled expression for fast repeated evaluation via the bytecode VM.
+ */
+open class CompiledExpression:
+    CompiledExpressionProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_abacus_ffi_fn_clone_compiledexpression(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_abacus_ffi_fn_free_compiledexpression(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Returns the original source text of the compiled expression.
+     */
+open func source() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_compiledexpression_source(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompiledExpression: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = CompiledExpression
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> CompiledExpression {
+        return CompiledExpression(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: CompiledExpression) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompiledExpression {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: CompiledExpression, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompiledExpression_lift(_ pointer: UnsafeMutableRawPointer) throws -> CompiledExpression {
+    return try FfiConverterTypeCompiledExpression.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompiledExpression_lower(_ value: CompiledExpression) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeCompiledExpression.lower(value)
 }
 
 
@@ -714,6 +1482,229 @@ public func FfiConverterTypeCalculationResult_lower(_ value: CalculationResult) 
 
 
 /**
+ * A single tab-completion candidate.
+ */
+public struct CompletionItem {
+    public var name: String
+    public var kind: CompletionKind
+    public var detail: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, kind: CompletionKind, detail: String) {
+        self.name = name
+        self.kind = kind
+        self.detail = detail
+    }
+}
+
+
+
+extension CompletionItem: Equatable, Hashable {
+    public static func ==(lhs: CompletionItem, rhs: CompletionItem) -> Bool {
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.detail != rhs.detail {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(kind)
+        hasher.combine(detail)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompletionItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompletionItem {
+        return
+            try CompletionItem(
+                name: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeCompletionKind.read(from: &buf), 
+                detail: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompletionItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterTypeCompletionKind.write(value.kind, into: &buf)
+        FfiConverterString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionItem_lift(_ buf: RustBuffer) throws -> CompletionItem {
+    return try FfiConverterTypeCompletionItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionItem_lower(_ value: CompletionItem) -> RustBuffer {
+    return FfiConverterTypeCompletionItem.lower(value)
+}
+
+
+/**
+ * Autocomplete results and the UTF-8 byte offset where replacement begins.
+ */
+public struct CompletionResult {
+    public var startByte: UInt32
+    public var items: [CompletionItem]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(startByte: UInt32, items: [CompletionItem]) {
+        self.startByte = startByte
+        self.items = items
+    }
+}
+
+
+
+extension CompletionResult: Equatable, Hashable {
+    public static func ==(lhs: CompletionResult, rhs: CompletionResult) -> Bool {
+        if lhs.startByte != rhs.startByte {
+            return false
+        }
+        if lhs.items != rhs.items {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(startByte)
+        hasher.combine(items)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompletionResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompletionResult {
+        return
+            try CompletionResult(
+                startByte: FfiConverterUInt32.read(from: &buf), 
+                items: FfiConverterSequenceTypeCompletionItem.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompletionResult, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.startByte, into: &buf)
+        FfiConverterSequenceTypeCompletionItem.write(value.items, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionResult_lift(_ buf: RustBuffer) throws -> CompletionResult {
+    return try FfiConverterTypeCompletionResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionResult_lower(_ value: CompletionResult) -> RustBuffer {
+    return FfiConverterTypeCompletionResult.lower(value)
+}
+
+
+/**
+ * A highlighted UTF-8 byte range within an expression.
+ */
+public struct HighlightSpan {
+    public var start: UInt32
+    public var end: UInt32
+    public var kind: HighlightKind
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, end: UInt32, kind: HighlightKind) {
+        self.start = start
+        self.end = end
+        self.kind = kind
+    }
+}
+
+
+
+extension HighlightSpan: Equatable, Hashable {
+    public static func ==(lhs: HighlightSpan, rhs: HighlightSpan) -> Bool {
+        if lhs.start != rhs.start {
+            return false
+        }
+        if lhs.end != rhs.end {
+            return false
+        }
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(start)
+        hasher.combine(end)
+        hasher.combine(kind)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHighlightSpan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HighlightSpan {
+        return
+            try HighlightSpan(
+                start: FfiConverterUInt32.read(from: &buf), 
+                end: FfiConverterUInt32.read(from: &buf), 
+                kind: FfiConverterTypeHighlightKind.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HighlightSpan, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterUInt32.write(value.end, into: &buf)
+        FfiConverterTypeHighlightKind.write(value.kind, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHighlightSpan_lift(_ buf: RustBuffer) throws -> HighlightSpan {
+    return try FfiConverterTypeHighlightSpan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHighlightSpan_lower(_ value: HighlightSpan) -> RustBuffer {
+    return FfiConverterTypeHighlightSpan.lower(value)
+}
+
+
+/**
  * Error types emitted during Abacus evaluation or state manipulation.
  */
 public enum AbacusFfiError {
@@ -721,6 +1712,10 @@ public enum AbacusFfiError {
     
     
     case UnknownUnit(String
+    )
+    case UnknownFunction(String
+    )
+    case UnexpectedCharacter(String
     )
     case IncompatibleDimensions
     case IncompatibleFunctionArguments
@@ -769,42 +1764,48 @@ public struct FfiConverterTypeAbacusFfiError: FfiConverterRustBuffer {
         case 1: return .UnknownUnit(
             try FfiConverterString.read(from: &buf)
             )
-        case 2: return .IncompatibleDimensions
-        case 3: return .IncompatibleFunctionArguments
-        case 4: return .AffineUnitOperation(
+        case 2: return .UnknownFunction(
             try FfiConverterString.read(from: &buf)
             )
-        case 5: return .UnexpectedToken(
+        case 3: return .UnexpectedCharacter(
             try FfiConverterString.read(from: &buf)
             )
-        case 6: return .UnexpectedEnd
-        case 7: return .UnclosedParen
-        case 8: return .UnclosedBracket
-        case 9: return .IntervalInFunction
-        case 10: return .InvalidDate(
+        case 4: return .IncompatibleDimensions
+        case 5: return .IncompatibleFunctionArguments
+        case 6: return .AffineUnitOperation(
             try FfiConverterString.read(from: &buf)
             )
-        case 11: return .InvalidNumber(
+        case 7: return .UnexpectedToken(
             try FfiConverterString.read(from: &buf)
             )
-        case 12: return .IncompatibleOperatorType(
+        case 8: return .UnexpectedEnd
+        case 9: return .UnclosedParen
+        case 10: return .UnclosedBracket
+        case 11: return .IntervalInFunction
+        case 12: return .InvalidDate(
             try FfiConverterString.read(from: &buf)
             )
-        case 13: return .IncompatibleWithConversion(
+        case 13: return .InvalidNumber(
             try FfiConverterString.read(from: &buf)
             )
-        case 14: return .RecursionLimitExceeded
-        case 15: return .ExponentLimitExceeded
-        case 16: return .UndefinedVariable(
+        case 14: return .IncompatibleOperatorType(
             try FfiConverterString.read(from: &buf)
             )
-        case 17: return .EvaluationError(
+        case 15: return .IncompatibleWithConversion(
             try FfiConverterString.read(from: &buf)
             )
-        case 18: return .CurrencyRateError(
+        case 16: return .RecursionLimitExceeded
+        case 17: return .ExponentLimitExceeded
+        case 18: return .UndefinedVariable(
             try FfiConverterString.read(from: &buf)
             )
-        case 19: return .LockError(
+        case 19: return .EvaluationError(
+            try FfiConverterString.read(from: &buf)
+            )
+        case 20: return .CurrencyRateError(
+            try FfiConverterString.read(from: &buf)
+            )
+        case 21: return .LockError(
             try FfiConverterString.read(from: &buf)
             )
 
@@ -824,85 +1825,95 @@ public struct FfiConverterTypeAbacusFfiError: FfiConverterRustBuffer {
             FfiConverterString.write(v1, into: &buf)
             
         
-        case .IncompatibleDimensions:
+        case let .UnknownFunction(v1):
             writeInt(&buf, Int32(2))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case let .UnexpectedCharacter(v1):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case .IncompatibleDimensions:
+            writeInt(&buf, Int32(4))
         
         
         case .IncompatibleFunctionArguments:
-            writeInt(&buf, Int32(3))
+            writeInt(&buf, Int32(5))
         
         
         case let .AffineUnitOperation(v1):
-            writeInt(&buf, Int32(4))
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(v1, into: &buf)
             
         
         case let .UnexpectedToken(v1):
-            writeInt(&buf, Int32(5))
+            writeInt(&buf, Int32(7))
             FfiConverterString.write(v1, into: &buf)
             
         
         case .UnexpectedEnd:
-            writeInt(&buf, Int32(6))
-        
-        
-        case .UnclosedParen:
-            writeInt(&buf, Int32(7))
-        
-        
-        case .UnclosedBracket:
             writeInt(&buf, Int32(8))
         
         
-        case .IntervalInFunction:
+        case .UnclosedParen:
             writeInt(&buf, Int32(9))
         
         
-        case let .InvalidDate(v1):
+        case .UnclosedBracket:
             writeInt(&buf, Int32(10))
-            FfiConverterString.write(v1, into: &buf)
-            
         
-        case let .InvalidNumber(v1):
+        
+        case .IntervalInFunction:
             writeInt(&buf, Int32(11))
-            FfiConverterString.write(v1, into: &buf)
-            
         
-        case let .IncompatibleOperatorType(v1):
+        
+        case let .InvalidDate(v1):
             writeInt(&buf, Int32(12))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .IncompatibleWithConversion(v1):
+        case let .InvalidNumber(v1):
             writeInt(&buf, Int32(13))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case .RecursionLimitExceeded:
+        case let .IncompatibleOperatorType(v1):
             writeInt(&buf, Int32(14))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case let .IncompatibleWithConversion(v1):
+            writeInt(&buf, Int32(15))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case .RecursionLimitExceeded:
+            writeInt(&buf, Int32(16))
         
         
         case .ExponentLimitExceeded:
-            writeInt(&buf, Int32(15))
+            writeInt(&buf, Int32(17))
         
         
         case let .UndefinedVariable(v1):
-            writeInt(&buf, Int32(16))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .EvaluationError(v1):
-            writeInt(&buf, Int32(17))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .CurrencyRateError(v1):
             writeInt(&buf, Int32(18))
             FfiConverterString.write(v1, into: &buf)
             
         
-        case let .LockError(v1):
+        case let .EvaluationError(v1):
             writeInt(&buf, Int32(19))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case let .CurrencyRateError(v1):
+            writeInt(&buf, Int32(20))
+            FfiConverterString.write(v1, into: &buf)
+            
+        
+        case let .LockError(v1):
+            writeInt(&buf, Int32(21))
             FfiConverterString.write(v1, into: &buf)
             
         }
@@ -917,6 +1928,504 @@ extension AbacusFfiError: Foundation.LocalizedError {
         String(reflecting: self)
     }
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Angle unit assumed for bare numbers passed to trig functions and returned by inverse trig.
+ */
+
+public enum AngleMode {
+    
+    case radians
+    case degrees
+    case gradians
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAngleMode: FfiConverterRustBuffer {
+    typealias SwiftType = AngleMode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AngleMode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .radians
+        
+        case 2: return .degrees
+        
+        case 3: return .gradians
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AngleMode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .radians:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .degrees:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .gradians:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAngleMode_lift(_ buf: RustBuffer) throws -> AngleMode {
+    return try FfiConverterTypeAngleMode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAngleMode_lower(_ value: AngleMode) -> RustBuffer {
+    return FfiConverterTypeAngleMode.lower(value)
+}
+
+
+
+extension AngleMode: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Category of an autocomplete candidate.
+ */
+
+public enum CompletionKind {
+    
+    case variable
+    case function
+    case `operator`
+    case unit
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompletionKind: FfiConverterRustBuffer {
+    typealias SwiftType = CompletionKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompletionKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .variable
+        
+        case 2: return .function
+        
+        case 3: return .`operator`
+        
+        case 4: return .unit
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CompletionKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .variable:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .function:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .`operator`:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unit:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionKind_lift(_ buf: RustBuffer) throws -> CompletionKind {
+    return try FfiConverterTypeCompletionKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompletionKind_lower(_ value: CompletionKind) -> RustBuffer {
+    return FfiConverterTypeCompletionKind.lower(value)
+}
+
+
+
+extension CompletionKind: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Date output (and ambiguous `NN-NN-YYYY` input) format.
+ */
+
+public enum DateFormat {
+    
+    /**
+     * "August 7, 2026"
+     */
+    case monthDayYear
+    /**
+     * DD-MM-YYYY
+     */
+    case ddmmyyyy
+    /**
+     * YYYY-MM-DD (ISO)
+     */
+    case yyyymmdd
+    /**
+     * MM-DD-YYYY (US)
+     */
+    case mmddyyyy
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDateFormat: FfiConverterRustBuffer {
+    typealias SwiftType = DateFormat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DateFormat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .monthDayYear
+        
+        case 2: return .ddmmyyyy
+        
+        case 3: return .yyyymmdd
+        
+        case 4: return .mmddyyyy
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DateFormat, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .monthDayYear:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ddmmyyyy:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .yyyymmdd:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .mmddyyyy:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDateFormat_lift(_ buf: RustBuffer) throws -> DateFormat {
+    return try FfiConverterTypeDateFormat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDateFormat_lower(_ value: DateFormat) -> RustBuffer {
+    return FfiConverterTypeDateFormat.lower(value)
+}
+
+
+
+extension DateFormat: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Semantic category of a syntax-highlighted byte range.
+ */
+
+public enum HighlightKind {
+    
+    case number
+    case unit
+    case variable
+    case function
+    case keyword
+    case `operator`
+    case date
+    case error
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHighlightKind: FfiConverterRustBuffer {
+    typealias SwiftType = HighlightKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HighlightKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .number
+        
+        case 2: return .unit
+        
+        case 3: return .variable
+        
+        case 4: return .function
+        
+        case 5: return .keyword
+        
+        case 6: return .`operator`
+        
+        case 7: return .date
+        
+        case 8: return .error
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HighlightKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .number:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unit:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .variable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .function:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .keyword:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .`operator`:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .date:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .error:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHighlightKind_lift(_ buf: RustBuffer) throws -> HighlightKind {
+    return try FfiConverterTypeHighlightKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHighlightKind_lower(_ value: HighlightKind) -> RustBuffer {
+    return FfiConverterTypeHighlightKind.lower(value)
+}
+
+
+
+extension HighlightKind: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Interval formatting style (`[a, b]` vs `a..b`).
+ */
+
+public enum IntervalStyle {
+    
+    case bracket
+    case range
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIntervalStyle: FfiConverterRustBuffer {
+    typealias SwiftType = IntervalStyle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IntervalStyle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .bracket
+        
+        case 2: return .range
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: IntervalStyle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .bracket:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .range:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalStyle_lift(_ buf: RustBuffer) throws -> IntervalStyle {
+    return try FfiConverterTypeIntervalStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIntervalStyle_lower(_ value: IntervalStyle) -> RustBuffer {
+    return FfiConverterTypeIntervalStyle.lower(value)
+}
+
+
+
+extension IntervalStyle: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Number formatting notation.
+ */
+
+public enum Notation {
+    
+    case standard
+    case scientific
+    case engineering
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNotation: FfiConverterRustBuffer {
+    typealias SwiftType = Notation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Notation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .standard
+        
+        case 2: return .scientific
+        
+        case 3: return .engineering
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: Notation, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .standard:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .scientific:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .engineering:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotation_lift(_ buf: RustBuffer) throws -> Notation {
+    return try FfiConverterTypeNotation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotation_lower(_ value: Notation) -> RustBuffer {
+    return FfiConverterTypeNotation.lower(value)
+}
+
+
+
+extension Notation: Equatable, Hashable {}
+
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -999,6 +2508,194 @@ extension ResultKind: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Unit formatting style for composite and reciprocal units.
+ */
+
+public enum UnitStyle {
+    
+    /**
+     * Fractions when dividing (`m/s`), negative powers for pure reciprocals (`cm^-1`).
+     */
+    case mixed
+    /**
+     * Always as a fraction (`m/s`, `1/cm`).
+     */
+    case fractional
+    /**
+     * Always as powers (`m*s^-1`, `cm^-1`).
+     */
+    case exponential
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUnitStyle: FfiConverterRustBuffer {
+    typealias SwiftType = UnitStyle
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UnitStyle {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .mixed
+        
+        case 2: return .fractional
+        
+        case 3: return .exponential
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: UnitStyle, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .mixed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .fractional:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .exponential:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUnitStyle_lift(_ buf: RustBuffer) throws -> UnitStyle {
+    return try FfiConverterTypeUnitStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUnitStyle_lower(_ value: UnitStyle) -> RustBuffer {
+    return FfiConverterTypeUnitStyle.lower(value)
+}
+
+
+
+extension UnitStyle: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Which days count as the weekend in business-day calculations.
+ */
+
+public enum WeekendDays {
+    
+    case saturdaySunday
+    case fridaySaturday
+    case thursdayFriday
+    case sundayOnly
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWeekendDays: FfiConverterRustBuffer {
+    typealias SwiftType = WeekendDays
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WeekendDays {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .saturdaySunday
+        
+        case 2: return .fridaySaturday
+        
+        case 3: return .thursdayFriday
+        
+        case 4: return .sundayOnly
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: WeekendDays, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .saturdaySunday:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .fridaySaturday:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .thursdayFriday:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .sundayOnly:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWeekendDays_lift(_ buf: RustBuffer) throws -> WeekendDays {
+    return try FfiConverterTypeWeekendDays.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWeekendDays_lower(_ value: WeekendDays) -> RustBuffer {
+    return FfiConverterTypeWeekendDays.lower(value)
+}
+
+
+
+extension WeekendDays: Equatable, Hashable {}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -1047,6 +2744,146 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeIntervalStyle: FfiConverterRustBuffer {
+    typealias SwiftType = IntervalStyle?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeIntervalStyle.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeIntervalStyle.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCompletionItem: FfiConverterRustBuffer {
+    typealias SwiftType = [CompletionItem]
+
+    public static func write(_ value: [CompletionItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCompletionItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CompletionItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CompletionItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCompletionItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHighlightSpan: FfiConverterRustBuffer {
+    typealias SwiftType = [HighlightSpan]
+
+    public static func write(_ value: [HighlightSpan], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHighlightSpan.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HighlightSpan] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HighlightSpan]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHighlightSpan.read(from: &buf))
+        }
+        return seq
+    }
+}
+/**
+ * Leniently evaluates an expression using the process-wide shared standard engine.
+ */
+public func evalLenientShared(expr: String)throws  -> CalculationResult {
+    return try  FfiConverterTypeCalculationResult.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_func_eval_lenient_shared(
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+/**
+ * Evaluates an expression to its raw scalar value using the process-wide shared standard engine,
+ * avoiding string formatting entirely.
+ */
+public func evalScalarShared(expr: String)throws  -> Double? {
+    return try  FfiConverterOptionDouble.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_func_eval_scalar_shared(
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+/**
+ * Evaluates an expression to its display string using the process-wide shared standard engine.
+ */
+public func evalShared(expr: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_func_eval_shared(
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+/**
+ * Evaluates an expression using the process-wide shared standard engine without acquiring any lock.
+ */
+public func evaluateShared(expr: String)throws  -> CalculationResult {
+    return try  FfiConverterTypeCalculationResult.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_ffi_fn_func_evaluate_shared(
+        FfiConverterString.lower(expr),$0
+    )
+})
+}
+
 private enum InitializationResult {
     case ok
     case contractVersionMismatch
@@ -1062,13 +2899,172 @@ private var initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_abacus_ffi_checksum_func_eval_lenient_shared() != 1515) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_func_eval_scalar_shared() != 31837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_func_eval_shared() != 37767) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_func_evaluate_shared() != 18280) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_angle_mode() != 64518) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_auto_derived_units() != 21121) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_clear_unit_display_overrides() != 3258) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_clear_variables() != 63820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_compile() != 23628) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_completions() != 3231) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_date_format() != 64247) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_decimal_places() != 55512) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_enable_common_speed_overrides() != 236) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_compiled_display() != 46861) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_compiled_scalar() != 56575) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_compound() != 2977) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_display() != 35532) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_lenient_display() != 46861) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_eval_scalar() != 14205) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_evaluate() != 65294) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_evaluate_compiled() != 38686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_evaluate_lenient() != 19378) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_follow_significant_figures() != 8945) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_highlight() != 40178) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_implicit_multiplication() != 46148) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_interval_style() != 46085) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_notation() != 9212) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_remove_variable() != 62037) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_reset_variables() != 38469) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_angle_mode() != 62237) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_auto_derived_units() != 27199) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_currency_rate() != 64059) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_date_format() != 34038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_decimal_places() != 26289) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_default_timezone() != 54096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_default_timezone_offset() != 20037) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_follow_significant_figures() != 36224) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_implicit_multiplication() != 32270) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_interval_style() != 30094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_notation() != 61647) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_significant_figures() != 15138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_snap_cancellation() != 3129) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_strict_dimensions() != 44506) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_thousands_separator() != 65339) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_unit_display_override() != 53363) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_unit_style() != 31197) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_variable_scalar() != 6679) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_weekend_days() != 38516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_significant_figures() != 42842) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_snap_cancellation() != 10356) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_strict_dimensions() != 18013) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_thousands_separator() != 37754) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_unit_style() != 25100) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_update_exchange_rates() != 59886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_weekend_days() != 8762) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_compiledexpression_source() != 61467) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_constructor_abacusengine_new() != 43470) {
