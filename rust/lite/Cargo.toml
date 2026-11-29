@@ -13,6 +13,6 @@ full = []
 
 [dependencies]
 # Lightweight launcher preset: units, currencies, date (with city/IANA timezones), and number-scales.
-abacus = { git = "https://github.com/dylnfraser/abacus", rev = "b0975f7a691de6a4f9c9c587232d441671812d34", default-features = false, features = ["launcher"] }
+abacus = { git = "https://github.com/dylnfraser/abacus", rev = "32ba2ccb831daf7b78e9bd8e54447270384dc205", default-features = false, features = ["launcher"] }
 uniffi = "0.28"
 thiserror = "1.0"

@@ -407,6 +407,12 @@ fn render_unit_styled(
     if unit_expr.numerator.is_empty() && unit_expr.denominator.is_empty() {
         return None;
     }
+    if unit_expr.denominator.is_empty() {
+        if let [sym] = unit_expr.numerator.as_slice() {
+            let s = sym.as_str();
+            return if s.is_empty() { None } else { Some(s.to_string()) };
+        }
+    }
     let mut s = String::with_capacity(16);
     let _ = unit_expr.write_styled(&mut s, style);
     if s.is_empty() {

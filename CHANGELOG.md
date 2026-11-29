@@ -4,7 +4,7 @@
 
 ### Added
 
-- Upgraded `abacus` engine to `0.2.0` (`b0975f7`), bringing the bytecode VM, city & IANA timezone aliases, base literals & radix conversions (`0xFF`, `255 in hex`/`bin`/`oct`/`dec`), thousands grouping, compound unit breakdown, lenient evaluation, and theme-agnostic editor helpers.
+- Upgraded `abacus` engine to `0.2.0` (`32ba2cc`), bringing the bytecode VM, city & IANA timezone aliases, base literals & radix conversions (`0xFF`, `255 in hex`/`bin`/`oct`/`dec`), thousands grouping, compound unit breakdown, lenient evaluation, binary-size and hot-path optimizations, and theme-agnostic editor helpers.
 - Lock-free static one-shot evaluation helpers (`Abacus.evaluate(_:)`, `Abacus.eval(_:)`, `Abacus.scalar(_:)`, `Abacus.evaluateLenient(_:)`) backed by `abacus::Abacus::shared()`.
 - Compiled expression API (`compile(_:)`, `evaluate(_:)`, `eval(_:)`, `scalar(_:)`, and `setVariable(_:value:)`) backed by the bytecode VM for fast repeated evaluation.
 - Lenient as-you-type evaluation (`evaluateLenient(_:)`, `evalLenient(_:)`) and compound unit breakdown (`evalCompound(_:units:)`).
