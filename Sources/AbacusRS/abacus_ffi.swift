@@ -514,7 +514,7 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 /**
  * Thread-safe wrapper around `abacus::Abacus` backed by a read-write lock so concurrent
- * read-only evaluations, highlighting, and completions run in parallel.
+ * read-only evaluations run in parallel.
  */
 public protocol AbacusEngineProtocol : AnyObject {
     
@@ -699,7 +699,7 @@ public protocol AbacusEngineProtocol : AnyObject {
 
 /**
  * Thread-safe wrapper around `abacus::Abacus` backed by a read-write lock so concurrent
- * read-only evaluations, highlighting, and completions run in parallel.
+ * read-only evaluations run in parallel.
  */
 open class AbacusEngine:
     AbacusEngineProtocol {
@@ -1266,7 +1266,7 @@ public func FfiConverterTypeAbacusEngine_lower(_ value: AbacusEngine) -> UnsafeM
 
 
 /**
- * A pre-compiled expression for fast repeated evaluation via the bytecode VM.
+ * A pre-compiled expression for fast repeated evaluation.
  */
 public protocol CompiledExpressionProtocol : AnyObject {
     
@@ -1278,7 +1278,7 @@ public protocol CompiledExpressionProtocol : AnyObject {
 }
 
 /**
- * A pre-compiled expression for fast repeated evaluation via the bytecode VM.
+ * A pre-compiled expression for fast repeated evaluation.
  */
 open class CompiledExpression:
     CompiledExpressionProtocol {
