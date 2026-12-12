@@ -128,6 +128,47 @@ adopted may be an hour off.
 String zones: city and IANA names (`"New York"`, `"Europe/Paris"`) follow daylight saving;
 abbreviations (`"EST"`, `"CEST"`) and offsets (`"+05:30"`) are fixed.
 
+Date results carry the resolved instant and timezone, so there is no display text to parse:
+
+```swift
+let abacus = Abacus(timeZone: .current)
+let result = try abacus.evaluate("tomorrow at 9am")
+result.date              // the instant, as a Foundation `Date`
+result.timeZone          // fixed-offset `TimeZone` in effect at that instant
+result.dateTimeZoneName  // "EDT", "CET", …
+result.hasTime           // true; false for "tomorrow" on its own
+```
+
+`hasTime` is `true` when a time was written (`"tomorrow at noon"`, `"2026-07-01 00:00"`), for
+`now`, and after arithmetic that moves a date off midnight. Dates without a timezone have a `nil`
+`timeZone`, and their `date` reads the wall-clock time as UTC.
+
+### Decimal Commas & Duration Input
+
+Both are opt-in and available in `Abacus` and `AbacusLite`. By default `1.5` is a decimal and `m`
+is metres.
+
+```swift
+let abacus = Abacus()
+abacus.decimalSeparator = .comma
+try abacus.eval("1,5 + 2,5")      // "4"
+try abacus.eval("max(1,5; 2,5)")  // "2.5"
+
+let timer = Abacus()
+timer.durationInput = true
+try timer.eval("1h 30m")          // "90 min"
+try timer.eval("1h 30m in s")     // "5400 s"
+```
+
+With `.comma`, a `,` directly between two digits is always a decimal comma, so `max(1,2)` is
+`max(1.2)`. Separate function and interval arguments with `;` (`max(1,5; 2,5)`) or with a comma
+followed by a space (`max(1,5, 2,5)`). A `.` is only accepted in complete three-digit thousands
+groups (`1.234,5`); any other `.` in a number (`1.5`) throws `.invalidNumber` rather than being
+guessed. Results are still displayed with a `.` decimal point.
+
+With `durationInput`, `m` means minutes everywhere in the expression, adjacent durations add in any
+order (`30m 1h`), and a sum is shown in its smallest unit (`1h 30m 15s` is `5415 s`).
+
 ### Async / Concurrency
 
 `Abacus` is thread-safe (`@unchecked Sendable`), backed by an internal read-write lock in Rust so concurrent read-only evaluations run in parallel.

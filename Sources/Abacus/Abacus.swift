@@ -26,6 +26,7 @@ extension CalculationResult: @unchecked Sendable, CustomStringConvertible {
 extension ResultKind: @unchecked Sendable {}
 extension CompiledExpression: @unchecked Sendable {}
 extension AngleMode: @unchecked Sendable {}
+extension DecimalSeparator: @unchecked Sendable {}
 extension Notation: @unchecked Sendable {}
 extension UnitStyle: @unchecked Sendable {}
 extension DateFormat: @unchecked Sendable {}
@@ -522,6 +523,22 @@ public final class Abacus: @unchecked Sendable {
         set { engine.setSnapCancellation(enabled: newValue) }
     }
 
+    /// How decimals are written in input: `.period` (`1.5`, the default) or `.comma` (`1,5`,
+    /// with `.` grouping thousands as in `1.234,5`). With `.comma`, a `,` between two digits is
+    /// always a decimal comma, so separate function arguments with `;` (`max(1,5; 2,5)`) or a
+    /// comma followed by a space. Results are always displayed with a `.` decimal point.
+    public var decimalSeparator: DecimalSeparator {
+        get { engine.decimalSeparator() }
+        set { engine.setDecimalSeparator(separator: newValue) }
+    }
+
+    /// Duration input for timer fields: `m` means minutes and adjacent durations add, so
+    /// `1h 30m` is 90 minutes (`1h 30m in s` is 5400 s). Off by default, so `m` is metres.
+    public var durationInput: Bool {
+        get { engine.durationInput() }
+        set { engine.setDurationInput(enabled: newValue) }
+    }
+
     #if !ABACUS_LITE
     public var intervalStyle: IntervalStyle? {
         get { engine.intervalStyle() }
@@ -749,6 +766,14 @@ public actor AbacusSession {
 
     public func setSnapCancellation(_ enabled: Bool) { engine.setSnapCancellation(enabled: enabled) }
     public func snapCancellation() -> Bool { engine.snapCancellation() }
+
+    public func setDecimalSeparator(_ separator: DecimalSeparator) {
+        engine.setDecimalSeparator(separator: separator)
+    }
+    public func decimalSeparator() -> DecimalSeparator { engine.decimalSeparator() }
+
+    public func setDurationInput(_ enabled: Bool) { engine.setDurationInput(enabled: enabled) }
+    public func durationInput() -> Bool { engine.durationInput() }
 
     #if !ABACUS_LITE
     public func setIntervalStyle(_ style: IntervalStyle?) { engine.setIntervalStyle(style: style) }
