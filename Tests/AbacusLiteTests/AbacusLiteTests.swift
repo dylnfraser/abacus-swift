@@ -11,7 +11,7 @@ final class AbacusLiteTests: XCTestCase {
         XCTAssertEqual(try abacus.eval("1 km to m"), "1000 m")
 
         // Currencies & number scales
-        abacus.setCurrencyRate("EUR", ratePerUSD: 0.5)
+        try abacus.setCurrencyRate("EUR", ratePerUSD: 0.5)
         XCTAssertEqual(try abacus.eval("100 USD in EUR"), "50 EUR")
         XCTAssertEqual(try abacus.eval("$3 million"), "$3000000")
 
@@ -39,9 +39,9 @@ final class AbacusLiteTests: XCTestCase {
 
     func testLiteSessionAndCompiled() async throws {
         let session = AbacusSession()
-        await session.setVariable("x", value: 0.0)
+        try await session.setVariable("x", value: 0.0)
         let expr = try await session.compile("x * 2 + 1")
-        await session.setVariable("x", value: 5.0)
+        try await session.setVariable("x", value: 5.0)
         let val = try await session.scalar(expr)
         XCTAssertEqual(val, 11.0)
     }

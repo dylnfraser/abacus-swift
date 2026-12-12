@@ -147,13 +147,13 @@ final class AbacusTests: XCTestCase {
     // MARK: - Compiled Expressions (Bytecode VM)
 
     func testCompiledExpressionEvaluation() throws {
-        abacus.setVariable("x", value: 0.0)
+        try abacus.setVariable("x", value: 0.0)
         let expr = try abacus.compile("x^2 + 2*x + 1")
         XCTAssertEqual(expr.source(), "x^2 + 2*x + 1")
 
         var results = [Double]()
         for x in [0.0, 1.0, 2.0, 3.0] {
-            abacus.setVariable("x", value: x)
+            try abacus.setVariable("x", value: x)
             if let val = try abacus.scalar(expr) {
                 results.append(val)
             }
@@ -187,10 +187,7 @@ final class AbacusTests: XCTestCase {
 
         abacus.strictDimensions = true
         XCTAssertThrowsError(try abacus.evaluate("5 m + 5")) { error in
-            guard case AbacusFfiError.IncompatibleDimensions = error else {
-                XCTFail("Expected IncompatibleDimensions, got: \(error)")
-                return
-            }
+            XCTAssertEqual((error as? AbacusError)?.code, .incompatibleDimensions, "\(error)")
         }
     }
 
@@ -199,14 +196,22 @@ final class AbacusTests: XCTestCase {
         let tokyo = try abacus.eval("2026-08-07 14:00 UTC in Tokyo")
         XCTAssertTrue(tokyo.contains("23:00:00"), "Expected 23:00:00 in Tokyo, got: \(tokyo)")
 
-        // Foundation TimeZone integration
+        // Fixed-offset Foundation zone: the same offset all year
         let fixedTZ = try XCTUnwrap(TimeZone(secondsFromGMT: -5 * 3600))
         let tzAbacus = Abacus(timeZone: fixedTZ)
         let localDate = try tzAbacus.evaluate("2026-08-07 10:00")
         XCTAssertEqual(localDate.kind, .date)
         XCTAssertTrue(localDate.display.contains("10:00:00"))
+        XCTAssertEqual(localDate.dateTimestamp, 1_786_114_800) // 2026-08-07 15:00 UTC
 
-        // Named string timezone configuration
+        // A city name follows daylight saving time: EDT in August, EST in January
+        try abacus.setDefaultTimezone("New York")
+        let summer = try abacus.eval("2026-08-07 10:00")
+        XCTAssertTrue(summer.contains("EDT"), "Expected EDT in August: \(summer)")
+        let winter = try abacus.eval("2026-01-07 10:00")
+        XCTAssertTrue(winter.contains("EST"), "Expected EST in January: \(winter)")
+
+        // An abbreviation is a fixed offset, so "EST" stays EST in August
         try abacus.setDefaultTimezone("EST")
         let estDate = try abacus.eval("2026-08-07 10:00")
         XCTAssertTrue(estDate.contains("EST"), "Expected EST in output: \(estDate)")
@@ -260,7 +265,7 @@ final class AbacusTests: XCTestCase {
         XCTAssertEqual(customEur.scalarValue, 50.0)
 
         // Direct single-currency rate override
-        abacus.setCurrencyRate("EUR", ratePerUSD: 0.25)
+        try abacus.setCurrencyRate("EUR", ratePerUSD: 0.25)
         XCTAssertEqual(try abacus.eval("100 USD in EUR"), "25 EUR")
 
         // CurrencySync endpoint configuration
@@ -272,38 +277,31 @@ final class AbacusTests: XCTestCase {
     func testErrorHandlingOnMalformedSyntax() {
         // Syntax error: unexpected operator
         XCTAssertThrowsError(try abacus.evaluate("10 + * 5")) { error in
-            XCTAssertTrue(error is AbacusFfiError)
+            XCTAssertTrue(error is AbacusError)
         }
 
         // Incompatible physical dimensions: length + time
         XCTAssertThrowsError(try abacus.evaluate("10 m + 5 s")) { error in
-            guard case AbacusFfiError.IncompatibleDimensions = error else {
-                XCTFail("Expected IncompatibleDimensions, got: \(error)")
-                return
-            }
+            XCTAssertEqual((error as? AbacusError)?.code, .incompatibleDimensions, "\(error)")
         }
 
         // Unclosed interval bracket
         XCTAssertThrowsError(try abacus.evaluate("[1 m, 2 m")) { error in
-            XCTAssertTrue(error is AbacusFfiError)
+            XCTAssertTrue(error is AbacusError)
         }
 
         // Unknown unit or identifier
         XCTAssertThrowsError(try abacus.evaluate("foo + 1")) { error in
-            guard case AbacusFfiError.UnknownUnit(let name) = error else {
-                XCTFail("Expected UnknownUnit, got: \(error)")
-                return
-            }
-            XCTAssertEqual(name, "foo")
+            let error = error as? AbacusError
+            XCTAssertEqual(error?.code, .unknownUnit)
+            XCTAssertEqual(error?.detail, "foo")
         }
 
         // Unknown function
         XCTAssertThrowsError(try abacus.evaluate("notafunc(5)")) { error in
-            guard case AbacusFfiError.UnknownFunction(let name) = error else {
-                XCTFail("Expected UnknownFunction, got: \(error)")
-                return
-            }
-            XCTAssertEqual(name, "notafunc")
+            let error = error as? AbacusError
+            XCTAssertEqual(error?.code, .unknownFunction)
+            XCTAssertEqual(error?.detail, "notafunc")
         }
     }
 
@@ -324,7 +322,7 @@ final class AbacusTests: XCTestCase {
 
         // Variable should now be reset and no longer resolve
         XCTAssertThrowsError(try abacus.evaluate("radius")) { error in
-            XCTAssertTrue(error is AbacusFfiError)
+            XCTAssertTrue(error is AbacusError)
         }
     }
 
@@ -339,9 +337,9 @@ final class AbacusTests: XCTestCase {
         let scalarVal = try await session.scalar("100 + 200")
         XCTAssertEqual(scalarVal, 300.0)
 
-        await session.setVariable("x", value: 0.0)
+        try await session.setVariable("x", value: 0.0)
         let compiled = try await session.compile("x * 10")
-        await session.setVariable("x", value: 7.0)
+        try await session.setVariable("x", value: 7.0)
         let compiledVal = try await session.scalar(compiled)
         XCTAssertEqual(compiledVal, 70.0)
 
