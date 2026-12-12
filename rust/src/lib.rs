@@ -516,9 +516,9 @@ fn build_calculation_result(
         #[cfg(feature = "full")]
         abacus::EvalResult::Interval(interval) => {
             result.kind = ResultKind::Interval;
-            result.low_value = Some(interval.lo.amount());
-            result.high_value = Some(interval.hi.amount());
-            result.unit = render_unit_styled(&interval.lo.unit.display, style);
+            result.low_value = Some(interval.lo().amount());
+            result.high_value = Some(interval.hi().amount());
+            result.unit = render_unit_styled(&interval.lo().unit.display, style);
         }
         abacus::EvalResult::Date(date) => {
             result.kind = ResultKind::Date;

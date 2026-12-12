@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "abacus"
 version = "0.2.0"
-source = "git+https://github.com/dylnfraser/abacus?rev=d32bed94fddb665f00834e5db531aa5d64d3e084#d32bed94fddb665f00834e5db531aa5d64d3e084"
+source = "git+https://github.com/dylnfraser/abacus?rev=0e1c9285e4bcc11611161f179769714a6569d778#0e1c9285e4bcc11611161f179769714a6569d778"
 
 [[package]]
 name = "abacus_ffi"

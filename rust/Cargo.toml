@@ -29,7 +29,7 @@ bindgen = ["uniffi/cli"]
 # Bump `rev` (and run `cargo update -p abacus`) to pick up engine changes.
 # `live-rates` (which shells out to `curl`) is intentionally omitted because Swift handles
 # live exchange rates natively via `URLSession` in `CurrencySync`.
-abacus = { git = "https://github.com/dylnfraser/abacus", rev = "d32bed94fddb665f00834e5db531aa5d64d3e084" }
+abacus = { git = "https://github.com/dylnfraser/abacus", rev = "0e1c9285e4bcc11611161f179769714a6569d778" }
 uniffi = "0.28"
 thiserror = "1.0"
 
