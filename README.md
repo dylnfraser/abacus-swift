@@ -246,8 +246,24 @@ If you evaluate untrusted input in a process that must not crash, run it in a se
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The binaries include third-party code; see
+The Swift wrapper, the Rust FFI crate and the abacus engine are MIT — see [LICENSE](LICENSE). The
+prebuilt XCFrameworks also contain third-party code under MIT, Apache-2.0 and MPL-2.0 (UniFFI); see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+### Redistributing in an app
+
+You may ship `Abacus` or `AbacusLite`, including the bundled XCFrameworks, in free or commercial
+apps, extensions and widgets, closed source or open. To comply:
+
+- Include the MIT notice from [LICENSE](LICENSE) and the notices in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) somewhere users can read them (an
+  acknowledgements or licenses screen, or a file shipped with the app).
+- UniFFI's MPL-2.0 applies only to its own files, which this package doesn't modify. Its source is
+  available upstream (linked in the notices), so you have nothing further to publish. If you modify
+  UniFFI's files yourself, make those modified files available under the MPL-2.0.
+
+Nothing else is required: there is no copyleft on your own code, and no attribution in the UI
+beyond the notices.
 
 ## Development
 
