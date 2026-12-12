@@ -431,6 +431,22 @@ fileprivate struct FfiConverterInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
@@ -593,6 +609,7 @@ public protocol AbacusEngineProtocol : AnyObject {
     /**
      * Lenient "as-you-type" evaluation for live launcher/calculator UIs: strips conversational
      * filler, removes thousands commas, auto-closes unmatched brackets, and trims trailing operators.
+     * Assignments (`x = 7`) define a variable.
      */
     func evaluateLenient(expr: String) throws  -> CalculationResult
     
@@ -616,8 +633,11 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     /**
      * Sets the exchange rate for a single currency code in units per 1 USD (e.g. `"EUR"`, `0.86`).
+     *
+     * Throws `InvalidArgument` for `USD`, unsupported codes, and rates that are not positive,
+     * finite numbers.
      */
-    func setCurrencyRate(code: String, ratePerUsd: Double) 
+    func setCurrencyRate(code: String, ratePerUsd: Double) throws 
     
     func setDateFormat(format: DateFormat) 
     
@@ -631,8 +651,24 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     /**
      * Sets the default timezone directly from a display name and fixed UTC offset in minutes.
+     *
+     * The offset never changes (no daylight saving time); prefer `set_default_timezone` with an
+     * IANA identifier for real locations. Throws `InvalidArgument` for an empty name or an offset
+     * outside ±14 hours.
      */
-    func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32) 
+    func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32) throws 
+    
+    /**
+     * Sets the default timezone from a zone's observed daylight-saving transitions, for zones
+     * the engine doesn't know by name (callers read these from their platform's tz database).
+     *
+     * `daylight_start_utc` and `daylight_end_utc` are the UTC instants (seconds since the epoch)
+     * daylight saving starts and ends in `year`; for southern-hemisphere zones the start falls
+     * after the end. They must match one of the engine's daylight-saving rules (US/Canada,
+     * Europe, south-eastern Australia, New Zealand, Egypt); otherwise this throws
+     * `InvalidArgument` and leaves the default timezone unchanged.
+     */
+    func setDefaultTimezoneWithDaylightSaving(standardName: String, standardOffsetMinutes: Int32, daylightName: String, year: Int32, daylightStartUtc: Int64, daylightEndUtc: Int64) throws 
     
     func setImplicitMultiplication(enabled: Bool) 
     
@@ -653,8 +689,11 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     /**
      * Sets a dimensionless scalar variable directly (avoids parsing; keeps compiled expressions valid).
+     *
+     * Throws `InvalidArgument` if `name` is not an identifier, is a reserved word, or names a
+     * unit or function, or if `value` is NaN or infinite.
      */
-    func setVariableScalar(name: String, value: Double) 
+    func setVariableScalar(name: String, value: Double) throws 
     
     func setWeekendDays(weekend: WeekendDays) 
     
@@ -668,6 +707,7 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     /**
      * Updates currency exchange rates from a JSON string matching the Frankfurter API response format.
+     * Throws without changing any rate if a rate is not a positive, finite number.
      */
     func updateExchangeRates(jsonRates: String) throws 
     
@@ -902,6 +942,7 @@ open func evaluateCompiled(compiled: CompiledExpression)throws  -> CalculationRe
     /**
      * Lenient "as-you-type" evaluation for live launcher/calculator UIs: strips conversational
      * filler, removes thousands commas, auto-closes unmatched brackets, and trims trailing operators.
+     * Assignments (`x = 7`) define a variable.
      */
 open func evaluateLenient(expr: String)throws  -> CalculationResult {
     return try  FfiConverterTypeCalculationResult.lift(try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
@@ -960,8 +1001,11 @@ open func setAutoDerivedUnits(enabled: Bool) {try! rustCall() {
     
     /**
      * Sets the exchange rate for a single currency code in units per 1 USD (e.g. `"EUR"`, `0.86`).
+     *
+     * Throws `InvalidArgument` for `USD`, unsupported codes, and rates that are not positive,
+     * finite numbers.
      */
-open func setCurrencyRate(code: String, ratePerUsd: Double) {try! rustCall() {
+open func setCurrencyRate(code: String, ratePerUsd: Double)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
     uniffi_abacus_lite_ffi_fn_method_abacusengine_set_currency_rate(self.uniffiClonePointer(),
         FfiConverterString.lower(code),
         FfiConverterDouble.lower(ratePerUsd),$0
@@ -996,11 +1040,37 @@ open func setDefaultTimezone(timezone: String?)throws  {try rustCallWithError(Ff
     
     /**
      * Sets the default timezone directly from a display name and fixed UTC offset in minutes.
+     *
+     * The offset never changes (no daylight saving time); prefer `set_default_timezone` with an
+     * IANA identifier for real locations. Throws `InvalidArgument` for an empty name or an offset
+     * outside ±14 hours.
      */
-open func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32) {try! rustCall() {
+open func setDefaultTimezoneOffset(name: String, offsetMinutes: Int32)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
     uniffi_abacus_lite_ffi_fn_method_abacusengine_set_default_timezone_offset(self.uniffiClonePointer(),
         FfiConverterString.lower(name),
         FfiConverterInt32.lower(offsetMinutes),$0
+    )
+}
+}
+    
+    /**
+     * Sets the default timezone from a zone's observed daylight-saving transitions, for zones
+     * the engine doesn't know by name (callers read these from their platform's tz database).
+     *
+     * `daylight_start_utc` and `daylight_end_utc` are the UTC instants (seconds since the epoch)
+     * daylight saving starts and ends in `year`; for southern-hemisphere zones the start falls
+     * after the end. They must match one of the engine's daylight-saving rules (US/Canada,
+     * Europe, south-eastern Australia, New Zealand, Egypt); otherwise this throws
+     * `InvalidArgument` and leaves the default timezone unchanged.
+     */
+open func setDefaultTimezoneWithDaylightSaving(standardName: String, standardOffsetMinutes: Int32, daylightName: String, year: Int32, daylightStartUtc: Int64, daylightEndUtc: Int64)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
+    uniffi_abacus_lite_ffi_fn_method_abacusengine_set_default_timezone_with_daylight_saving(self.uniffiClonePointer(),
+        FfiConverterString.lower(standardName),
+        FfiConverterInt32.lower(standardOffsetMinutes),
+        FfiConverterString.lower(daylightName),
+        FfiConverterInt32.lower(year),
+        FfiConverterInt64.lower(daylightStartUtc),
+        FfiConverterInt64.lower(daylightEndUtc),$0
     )
 }
 }
@@ -1060,8 +1130,11 @@ open func setUnitStyle(style: UnitStyle) {try! rustCall() {
     
     /**
      * Sets a dimensionless scalar variable directly (avoids parsing; keeps compiled expressions valid).
+     *
+     * Throws `InvalidArgument` if `name` is not an identifier, is a reserved word, or names a
+     * unit or function, or if `value` is NaN or infinite.
      */
-open func setVariableScalar(name: String, value: Double) {try! rustCall() {
+open func setVariableScalar(name: String, value: Double)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
     uniffi_abacus_lite_ffi_fn_method_abacusengine_set_variable_scalar(self.uniffiClonePointer(),
         FfiConverterString.lower(name),
         FfiConverterDouble.lower(value),$0
@@ -1106,6 +1179,7 @@ open func unitStyle() -> UnitStyle {
     
     /**
      * Updates currency exchange rates from a JSON string matching the Frankfurter API response format.
+     * Throws without changing any rate if a rate is not a positive, finite number.
      */
 open func updateExchangeRates(jsonRates: String)throws  {try rustCallWithError(FfiConverterTypeAbacusFfiError.lift) {
     uniffi_abacus_lite_ffi_fn_method_abacusengine_update_exchange_rates(self.uniffiClonePointer(),
@@ -1315,16 +1389,48 @@ public func FfiConverterTypeCompiledExpression_lower(_ value: CompiledExpression
 public struct CalculationResult {
     public var display: String
     public var kind: ResultKind
+    /**
+     * Numeric value of a scalar result, in `unit`.
+     */
     public var scalarValue: Double?
     public var unit: String?
+    /**
+     * Lower bound of an interval result, in `unit`.
+     */
+    public var lowValue: Double?
+    /**
+     * Upper bound of an interval result, in `unit`.
+     */
+    public var highValue: Double?
+    /**
+     * Seconds since 1970-01-01T00:00:00Z of a date result. Dates without a timezone are
+     * read as UTC wall-clock time.
+     */
+    public var dateTimestamp: Double?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(display: String, kind: ResultKind, scalarValue: Double?, unit: String?) {
+    public init(display: String, kind: ResultKind, 
+        /**
+         * Numeric value of a scalar result, in `unit`.
+         */scalarValue: Double?, unit: String?, 
+        /**
+         * Lower bound of an interval result, in `unit`.
+         */lowValue: Double?, 
+        /**
+         * Upper bound of an interval result, in `unit`.
+         */highValue: Double?, 
+        /**
+         * Seconds since 1970-01-01T00:00:00Z of a date result. Dates without a timezone are
+         * read as UTC wall-clock time.
+         */dateTimestamp: Double?) {
         self.display = display
         self.kind = kind
         self.scalarValue = scalarValue
         self.unit = unit
+        self.lowValue = lowValue
+        self.highValue = highValue
+        self.dateTimestamp = dateTimestamp
     }
 }
 
@@ -1344,6 +1450,15 @@ extension CalculationResult: Equatable, Hashable {
         if lhs.unit != rhs.unit {
             return false
         }
+        if lhs.lowValue != rhs.lowValue {
+            return false
+        }
+        if lhs.highValue != rhs.highValue {
+            return false
+        }
+        if lhs.dateTimestamp != rhs.dateTimestamp {
+            return false
+        }
         return true
     }
 
@@ -1352,6 +1467,9 @@ extension CalculationResult: Equatable, Hashable {
         hasher.combine(kind)
         hasher.combine(scalarValue)
         hasher.combine(unit)
+        hasher.combine(lowValue)
+        hasher.combine(highValue)
+        hasher.combine(dateTimestamp)
     }
 }
 
@@ -1366,7 +1484,10 @@ public struct FfiConverterTypeCalculationResult: FfiConverterRustBuffer {
                 display: FfiConverterString.read(from: &buf), 
                 kind: FfiConverterTypeResultKind.read(from: &buf), 
                 scalarValue: FfiConverterOptionDouble.read(from: &buf), 
-                unit: FfiConverterOptionString.read(from: &buf)
+                unit: FfiConverterOptionString.read(from: &buf), 
+                lowValue: FfiConverterOptionDouble.read(from: &buf), 
+                highValue: FfiConverterOptionDouble.read(from: &buf), 
+                dateTimestamp: FfiConverterOptionDouble.read(from: &buf)
         )
     }
 
@@ -1375,6 +1496,9 @@ public struct FfiConverterTypeCalculationResult: FfiConverterRustBuffer {
         FfiConverterTypeResultKind.write(value.kind, into: &buf)
         FfiConverterOptionDouble.write(value.scalarValue, into: &buf)
         FfiConverterOptionString.write(value.unit, into: &buf)
+        FfiConverterOptionDouble.write(value.lowValue, into: &buf)
+        FfiConverterOptionDouble.write(value.highValue, into: &buf)
+        FfiConverterOptionDouble.write(value.dateTimestamp, into: &buf)
     }
 }
 
@@ -1395,45 +1519,321 @@ public func FfiConverterTypeCalculationResult_lower(_ value: CalculationResult) 
 
 
 /**
- * Error types emitted during Abacus evaluation or state manipulation.
+ * A UTF-8 byte range within the evaluated expression.
+ */
+public struct ErrorSpan {
+    public var start: UInt32
+    public var end: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, end: UInt32) {
+        self.start = start
+        self.end = end
+    }
+}
+
+
+
+extension ErrorSpan: Equatable, Hashable {
+    public static func ==(lhs: ErrorSpan, rhs: ErrorSpan) -> Bool {
+        if lhs.start != rhs.start {
+            return false
+        }
+        if lhs.end != rhs.end {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(start)
+        hasher.combine(end)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeErrorSpan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ErrorSpan {
+        return
+            try ErrorSpan(
+                start: FfiConverterUInt32.read(from: &buf), 
+                end: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ErrorSpan, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterUInt32.write(value.end, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeErrorSpan_lift(_ buf: RustBuffer) throws -> ErrorSpan {
+    return try FfiConverterTypeErrorSpan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeErrorSpan_lower(_ value: ErrorSpan) -> RustBuffer {
+    return FfiConverterTypeErrorSpan.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Machine-readable category of an [`AbacusFfiError`].
+ */
+
+public enum AbacusErrorCode {
+    
+    case unknownUnit
+    case unknownFunction
+    case unexpectedCharacter
+    case incompatibleDimensions
+    case incompatibleFunctionArguments
+    case affineUnitOperation
+    case unexpectedToken
+    case unexpectedEnd
+    case unclosedParen
+    case unclosedBracket
+    case intervalInFunction
+    case invalidDate
+    case invalidNumber
+    case incompatibleOperatorType
+    case incompatibleWithConversion
+    case recursionLimitExceeded
+    case exponentLimitExceeded
+    case undefinedVariable
+    case currencyRateError
+    /**
+     * The expression is an assignment but the engine it was sent to is read-only
+     * (the process-wide shared engine).
+     */
+    case assignmentNotSupported
+    /**
+     * A setter was given an invalid name, code, or value.
+     */
+    case invalidArgument
+    /**
+     * The engine's lock was poisoned by a panic on another thread.
+     */
+    case lockFailure
+    /**
+     * Any other evaluation error.
+     */
+    case evaluationError
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAbacusErrorCode: FfiConverterRustBuffer {
+    typealias SwiftType = AbacusErrorCode
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AbacusErrorCode {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unknownUnit
+        
+        case 2: return .unknownFunction
+        
+        case 3: return .unexpectedCharacter
+        
+        case 4: return .incompatibleDimensions
+        
+        case 5: return .incompatibleFunctionArguments
+        
+        case 6: return .affineUnitOperation
+        
+        case 7: return .unexpectedToken
+        
+        case 8: return .unexpectedEnd
+        
+        case 9: return .unclosedParen
+        
+        case 10: return .unclosedBracket
+        
+        case 11: return .intervalInFunction
+        
+        case 12: return .invalidDate
+        
+        case 13: return .invalidNumber
+        
+        case 14: return .incompatibleOperatorType
+        
+        case 15: return .incompatibleWithConversion
+        
+        case 16: return .recursionLimitExceeded
+        
+        case 17: return .exponentLimitExceeded
+        
+        case 18: return .undefinedVariable
+        
+        case 19: return .currencyRateError
+        
+        case 20: return .assignmentNotSupported
+        
+        case 21: return .invalidArgument
+        
+        case 22: return .lockFailure
+        
+        case 23: return .evaluationError
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AbacusErrorCode, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unknownUnit:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unknownFunction:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unexpectedCharacter:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .incompatibleDimensions:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .incompatibleFunctionArguments:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .affineUnitOperation:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .unexpectedToken:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .unexpectedEnd:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .unclosedParen:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .unclosedBracket:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .intervalInFunction:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .invalidDate:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .invalidNumber:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .incompatibleOperatorType:
+            writeInt(&buf, Int32(14))
+        
+        
+        case .incompatibleWithConversion:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .recursionLimitExceeded:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .exponentLimitExceeded:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .undefinedVariable:
+            writeInt(&buf, Int32(18))
+        
+        
+        case .currencyRateError:
+            writeInt(&buf, Int32(19))
+        
+        
+        case .assignmentNotSupported:
+            writeInt(&buf, Int32(20))
+        
+        
+        case .invalidArgument:
+            writeInt(&buf, Int32(21))
+        
+        
+        case .lockFailure:
+            writeInt(&buf, Int32(22))
+        
+        
+        case .evaluationError:
+            writeInt(&buf, Int32(23))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAbacusErrorCode_lift(_ buf: RustBuffer) throws -> AbacusErrorCode {
+    return try FfiConverterTypeAbacusErrorCode.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAbacusErrorCode_lower(_ value: AbacusErrorCode) -> RustBuffer {
+    return FfiConverterTypeAbacusErrorCode.lower(value)
+}
+
+
+
+extension AbacusErrorCode: Equatable, Hashable {}
+
+
+
+
+/**
+ * Error emitted during Abacus evaluation or state manipulation.
  */
 public enum AbacusFfiError {
 
     
     
-    case UnknownUnit(String
-    )
-    case UnknownFunction(String
-    )
-    case UnexpectedCharacter(String
-    )
-    case IncompatibleDimensions
-    case IncompatibleFunctionArguments
-    case AffineUnitOperation(String
-    )
-    case UnexpectedToken(String
-    )
-    case UnexpectedEnd
-    case UnclosedParen
-    case UnclosedBracket
-    case IntervalInFunction
-    case InvalidDate(String
-    )
-    case InvalidNumber(String
-    )
-    case IncompatibleOperatorType(String
-    )
-    case IncompatibleWithConversion(String
-    )
-    case RecursionLimitExceeded
-    case ExponentLimitExceeded
-    case UndefinedVariable(String
-    )
-    case EvaluationError(String
-    )
-    case CurrencyRateError(String
-    )
-    case LockError(String
+    case Failure(code: AbacusErrorCode, 
+        /**
+         * The offending token, unit, function, or value, when the error names one.
+         */detail: String?, 
+        /**
+         * Human-readable description.
+         */message: String, 
+        /**
+         * Byte range of the expression the error refers to, when known.
+         */span: ErrorSpan?, 
+        /**
+         * Extra context, such as the units on both sides of a failed operation.
+         */note: String?
     )
 }
 
@@ -1451,52 +1851,12 @@ public struct FfiConverterTypeAbacusFfiError: FfiConverterRustBuffer {
         
 
         
-        case 1: return .UnknownUnit(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 2: return .UnknownFunction(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 3: return .UnexpectedCharacter(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 4: return .IncompatibleDimensions
-        case 5: return .IncompatibleFunctionArguments
-        case 6: return .AffineUnitOperation(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 7: return .UnexpectedToken(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 8: return .UnexpectedEnd
-        case 9: return .UnclosedParen
-        case 10: return .UnclosedBracket
-        case 11: return .IntervalInFunction
-        case 12: return .InvalidDate(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 13: return .InvalidNumber(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 14: return .IncompatibleOperatorType(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 15: return .IncompatibleWithConversion(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 16: return .RecursionLimitExceeded
-        case 17: return .ExponentLimitExceeded
-        case 18: return .UndefinedVariable(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 19: return .EvaluationError(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 20: return .CurrencyRateError(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 21: return .LockError(
-            try FfiConverterString.read(from: &buf)
+        case 1: return .Failure(
+            code: try FfiConverterTypeAbacusErrorCode.read(from: &buf), 
+            detail: try FfiConverterOptionString.read(from: &buf), 
+            message: try FfiConverterString.read(from: &buf), 
+            span: try FfiConverterOptionTypeErrorSpan.read(from: &buf), 
+            note: try FfiConverterOptionString.read(from: &buf)
             )
 
          default: throw UniffiInternalError.unexpectedEnumCase
@@ -1510,101 +1870,13 @@ public struct FfiConverterTypeAbacusFfiError: FfiConverterRustBuffer {
 
         
         
-        case let .UnknownUnit(v1):
+        case let .Failure(code,detail,message,span,note):
             writeInt(&buf, Int32(1))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .UnknownFunction(v1):
-            writeInt(&buf, Int32(2))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .UnexpectedCharacter(v1):
-            writeInt(&buf, Int32(3))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case .IncompatibleDimensions:
-            writeInt(&buf, Int32(4))
-        
-        
-        case .IncompatibleFunctionArguments:
-            writeInt(&buf, Int32(5))
-        
-        
-        case let .AffineUnitOperation(v1):
-            writeInt(&buf, Int32(6))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .UnexpectedToken(v1):
-            writeInt(&buf, Int32(7))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case .UnexpectedEnd:
-            writeInt(&buf, Int32(8))
-        
-        
-        case .UnclosedParen:
-            writeInt(&buf, Int32(9))
-        
-        
-        case .UnclosedBracket:
-            writeInt(&buf, Int32(10))
-        
-        
-        case .IntervalInFunction:
-            writeInt(&buf, Int32(11))
-        
-        
-        case let .InvalidDate(v1):
-            writeInt(&buf, Int32(12))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .InvalidNumber(v1):
-            writeInt(&buf, Int32(13))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .IncompatibleOperatorType(v1):
-            writeInt(&buf, Int32(14))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .IncompatibleWithConversion(v1):
-            writeInt(&buf, Int32(15))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case .RecursionLimitExceeded:
-            writeInt(&buf, Int32(16))
-        
-        
-        case .ExponentLimitExceeded:
-            writeInt(&buf, Int32(17))
-        
-        
-        case let .UndefinedVariable(v1):
-            writeInt(&buf, Int32(18))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .EvaluationError(v1):
-            writeInt(&buf, Int32(19))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .CurrencyRateError(v1):
-            writeInt(&buf, Int32(20))
-            FfiConverterString.write(v1, into: &buf)
-            
-        
-        case let .LockError(v1):
-            writeInt(&buf, Int32(21))
-            FfiConverterString.write(v1, into: &buf)
+            FfiConverterTypeAbacusErrorCode.write(code, into: &buf)
+            FfiConverterOptionString.write(detail, into: &buf)
+            FfiConverterString.write(message, into: &buf)
+            FfiConverterOptionTypeErrorSpan.write(span, into: &buf)
+            FfiConverterOptionString.write(note, into: &buf)
             
         }
     }
@@ -2180,6 +2452,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeErrorSpan: FfiConverterRustBuffer {
+    typealias SwiftType = ErrorSpan?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeErrorSpan.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeErrorSpan.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -2318,7 +2614,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_evaluate_compiled() != 57151) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_evaluate_lenient() != 44920) {
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_evaluate_lenient() != 4729) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_implicit_multiplication() != 12138) {
@@ -2339,7 +2635,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_auto_derived_units() != 13160) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_currency_rate() != 47031) {
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_currency_rate() != 563) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_date_format() != 40172) {
@@ -2351,7 +2647,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_default_timezone() != 60266) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_default_timezone_offset() != 33927) {
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_default_timezone_offset() != 2351) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_default_timezone_with_daylight_saving() != 21394) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_implicit_multiplication() != 27486) {
@@ -2375,7 +2674,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_unit_style() != 56186) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_variable_scalar() != 44945) {
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_variable_scalar() != 17717) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_set_weekend_days() != 14155) {
@@ -2393,7 +2692,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_unit_style() != 11380) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_update_exchange_rates() != 62857) {
+    if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_update_exchange_rates() != 23304) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_lite_ffi_checksum_method_abacusengine_weekend_days() != 26683) {
