@@ -21,6 +21,19 @@ extension CalculationResult: @unchecked Sendable, CustomStringConvertible {
     public var date: Date? {
         dateTimestamp.map { Date(timeIntervalSince1970: $0) }
     }
+
+    /// The timezone of a `.date` result at its instant, as a fixed UTC offset (daylight saving
+    /// included, so a New York date in July is UTC-4). `nil` for dates without a timezone and
+    /// for other kinds; `dateTimeZoneName` has the label (`"EDT"`).
+    public var timeZone: TimeZone? {
+        dateUtcOffsetSeconds.flatMap { TimeZone(secondsFromGMT: Int($0)) }
+    }
+
+    /// Whether a `.date` result has a time of day (`"tomorrow at 9am"`, `"now"`) rather than
+    /// being a whole day (`"tomorrow"`). `false` for other kinds.
+    public var hasTime: Bool {
+        dateHasTime ?? false
+    }
 }
 
 extension ResultKind: @unchecked Sendable {}

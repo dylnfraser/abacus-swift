@@ -6,6 +6,8 @@
 
 - `decimalSeparator` (`.period` or `.comma`) for decimal-comma input: with `.comma`, `"1,5 + 2,5"` is `4`, `.` groups thousands (`1.234,5`), and function arguments are separated with `;` (`max(1,5; 2,5)`). Off by default.
 - `durationInput` for timer fields: `m` means minutes and adjacent durations add, so `"1h 30m"` is 90 minutes and `"1h 30m in s"` is 5400 s. Off by default, so `m` is metres.
+- Date results expose their timezone and whether a time was given: `CalculationResult.timeZone` (a fixed-offset `TimeZone` at that instant), `dateUtcOffsetSeconds`, `dateTimeZoneName` (`"EDT"`) and `hasTime` / `dateHasTime` (`"tomorrow"` is a whole day, `"tomorrow at 9am"` has a time).
+- `at noon` and `at midnight` (`"tomorrow at noon"`).
 - Unspaced runs of quantities split into separate quantities when the whole run isn't a unit (`"1h30min"` reads as `"1h 30min"`).
 
 ## 0.2.0
