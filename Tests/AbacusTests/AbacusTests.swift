@@ -103,7 +103,7 @@ final class AbacusTests: XCTestCase {
     func testCurrencyProductsAreNotConvertedAtExchangeRate() throws {
         try abacus.updateExchangeRates(json: #"{"base": "USD", "rates": {"EUR": 0.5}}"#)
         let result = try abacus.evaluate("5 USD * 3 EUR")
-        XCTAssertEqual(result.unit, "$*EUR")
+        XCTAssertEqual(result.unit, "USD*EUR")
         XCTAssertEqual(try XCTUnwrap(result.scalarValue), 15.0, accuracy: 1e-9)
     }
 
