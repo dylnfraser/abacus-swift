@@ -562,6 +562,10 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     func decimalPlaces()  -> UInt32?
     
+    func decimalSeparator()  -> DecimalSeparator
+    
+    func durationInput()  -> Bool
+    
     /**
      * Enables common speed unit display overrides (`"mi/h"` -> `"mph"`, `"km/h"` -> `"kmph"`).
      */
@@ -658,6 +662,11 @@ public protocol AbacusEngineProtocol : AnyObject {
     func setDecimalPlaces(places: UInt32?) 
     
     /**
+     * How decimals are written in input (`1.5` or `1,5`).
+     */
+    func setDecimalSeparator(separator: DecimalSeparator) 
+    
+    /**
      * Sets the default timezone by abbreviation, city, IANA name, or UTC offset string
      * (e.g. `"EST"`, `"Tokyo"`, `"America/New_York"`, `"+05:30"`). Pass `None` to reset to UTC.
      */
@@ -683,6 +692,12 @@ public protocol AbacusEngineProtocol : AnyObject {
      * `InvalidArgument` and leaves the default timezone unchanged.
      */
     func setDefaultTimezoneWithDaylightSaving(standardName: String, standardOffsetMinutes: Int32, daylightName: String, year: Int32, daylightStartUtc: Int64, daylightEndUtc: Int64) throws 
+    
+    /**
+     * Duration input for timer fields: `m` is minutes and adjacent durations add
+     * (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+     */
+    func setDurationInput(enabled: Bool) 
     
     func setFollowSignificantFigures(enabled: Bool) 
     
@@ -867,6 +882,20 @@ open func dateFormat() -> DateFormat {
 open func decimalPlaces() -> UInt32? {
     return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
     uniffi_abacus_ffi_fn_method_abacusengine_decimal_places(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func decimalSeparator() -> DecimalSeparator {
+    return try!  FfiConverterTypeDecimalSeparator.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_decimal_separator(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func durationInput() -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_duration_input(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -1087,6 +1116,16 @@ open func setDecimalPlaces(places: UInt32?) {try! rustCall() {
 }
     
     /**
+     * How decimals are written in input (`1.5` or `1,5`).
+     */
+open func setDecimalSeparator(separator: DecimalSeparator) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_decimal_separator(self.uniffiClonePointer(),
+        FfiConverterTypeDecimalSeparator.lower(separator),$0
+    )
+}
+}
+    
+    /**
      * Sets the default timezone by abbreviation, city, IANA name, or UTC offset string
      * (e.g. `"EST"`, `"Tokyo"`, `"America/New_York"`, `"+05:30"`). Pass `None` to reset to UTC.
      */
@@ -1130,6 +1169,17 @@ open func setDefaultTimezoneWithDaylightSaving(standardName: String, standardOff
         FfiConverterInt32.lower(year),
         FfiConverterInt64.lower(daylightStartUtc),
         FfiConverterInt64.lower(daylightEndUtc),$0
+    )
+}
+}
+    
+    /**
+     * Duration input for timer fields: `m` is minutes and adjacent durations add
+     * (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+     */
+open func setDurationInput(enabled: Bool) {try! rustCall() {
+    uniffi_abacus_ffi_fn_method_abacusengine_set_duration_input(self.uniffiClonePointer(),
+        FfiConverterBool.lower(enabled),$0
     )
 }
 }
@@ -1494,6 +1544,20 @@ public struct CalculationResult {
      * read as UTC wall-clock time.
      */
     public var dateTimestamp: Double?
+    /**
+     * Offset from UTC, in seconds, of a date result's timezone at that instant (daylight saving
+     * included). `None` for dates without a timezone and for other kinds.
+     */
+    public var dateUtcOffsetSeconds: Int32?
+    /**
+     * The timezone label in effect at a date result's instant (`"EDT"`, `"CET"`, `"+05:30"`).
+     */
+    public var dateTimeZoneName: String?
+    /**
+     * Whether a date result carries a time of day (`tomorrow at 9am`, `now`) rather than being
+     * a whole day (`tomorrow`). `None` for other kinds.
+     */
+    public var dateHasTime: Bool?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1510,7 +1574,18 @@ public struct CalculationResult {
         /**
          * Seconds since 1970-01-01T00:00:00Z of a date result. Dates without a timezone are
          * read as UTC wall-clock time.
-         */dateTimestamp: Double?) {
+         */dateTimestamp: Double?, 
+        /**
+         * Offset from UTC, in seconds, of a date result's timezone at that instant (daylight saving
+         * included). `None` for dates without a timezone and for other kinds.
+         */dateUtcOffsetSeconds: Int32?, 
+        /**
+         * The timezone label in effect at a date result's instant (`"EDT"`, `"CET"`, `"+05:30"`).
+         */dateTimeZoneName: String?, 
+        /**
+         * Whether a date result carries a time of day (`tomorrow at 9am`, `now`) rather than being
+         * a whole day (`tomorrow`). `None` for other kinds.
+         */dateHasTime: Bool?) {
         self.display = display
         self.kind = kind
         self.scalarValue = scalarValue
@@ -1518,6 +1593,9 @@ public struct CalculationResult {
         self.lowValue = lowValue
         self.highValue = highValue
         self.dateTimestamp = dateTimestamp
+        self.dateUtcOffsetSeconds = dateUtcOffsetSeconds
+        self.dateTimeZoneName = dateTimeZoneName
+        self.dateHasTime = dateHasTime
     }
 }
 
@@ -1546,6 +1624,15 @@ extension CalculationResult: Equatable, Hashable {
         if lhs.dateTimestamp != rhs.dateTimestamp {
             return false
         }
+        if lhs.dateUtcOffsetSeconds != rhs.dateUtcOffsetSeconds {
+            return false
+        }
+        if lhs.dateTimeZoneName != rhs.dateTimeZoneName {
+            return false
+        }
+        if lhs.dateHasTime != rhs.dateHasTime {
+            return false
+        }
         return true
     }
 
@@ -1557,6 +1644,9 @@ extension CalculationResult: Equatable, Hashable {
         hasher.combine(lowValue)
         hasher.combine(highValue)
         hasher.combine(dateTimestamp)
+        hasher.combine(dateUtcOffsetSeconds)
+        hasher.combine(dateTimeZoneName)
+        hasher.combine(dateHasTime)
     }
 }
 
@@ -1574,7 +1664,10 @@ public struct FfiConverterTypeCalculationResult: FfiConverterRustBuffer {
                 unit: FfiConverterOptionString.read(from: &buf), 
                 lowValue: FfiConverterOptionDouble.read(from: &buf), 
                 highValue: FfiConverterOptionDouble.read(from: &buf), 
-                dateTimestamp: FfiConverterOptionDouble.read(from: &buf)
+                dateTimestamp: FfiConverterOptionDouble.read(from: &buf), 
+                dateUtcOffsetSeconds: FfiConverterOptionInt32.read(from: &buf), 
+                dateTimeZoneName: FfiConverterOptionString.read(from: &buf), 
+                dateHasTime: FfiConverterOptionBool.read(from: &buf)
         )
     }
 
@@ -1586,6 +1679,9 @@ public struct FfiConverterTypeCalculationResult: FfiConverterRustBuffer {
         FfiConverterOptionDouble.write(value.lowValue, into: &buf)
         FfiConverterOptionDouble.write(value.highValue, into: &buf)
         FfiConverterOptionDouble.write(value.dateTimestamp, into: &buf)
+        FfiConverterOptionInt32.write(value.dateUtcOffsetSeconds, into: &buf)
+        FfiConverterOptionString.write(value.dateTimeZoneName, into: &buf)
+        FfiConverterOptionBool.write(value.dateHasTime, into: &buf)
     }
 }
 
@@ -2452,6 +2548,80 @@ extension DateFormat: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * How decimals are written in input expressions. Results are always displayed with a `.`.
+ */
+
+public enum DecimalSeparator {
+    
+    /**
+     * `1.5`, with `,` separating function arguments (`max(1.5, 2)`). The default.
+     */
+    case period
+    /**
+     * `1,5`, with `.` grouping thousands (`1.234,5`). A `,` between two digits is a decimal
+     * comma, so arguments are separated with `;` (`max(1,5; 2,5)`) or `, ` with a space.
+     */
+    case comma
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDecimalSeparator: FfiConverterRustBuffer {
+    typealias SwiftType = DecimalSeparator
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecimalSeparator {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .period
+        
+        case 2: return .comma
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DecimalSeparator, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .period:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .comma:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecimalSeparator_lift(_ buf: RustBuffer) throws -> DecimalSeparator {
+    return try FfiConverterTypeDecimalSeparator.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecimalSeparator_lower(_ value: DecimalSeparator) -> RustBuffer {
+    return FfiConverterTypeDecimalSeparator.lower(value)
+}
+
+
+
+extension DecimalSeparator: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * Semantic category of a syntax-highlighted byte range.
  */
 
@@ -2971,6 +3141,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt32: FfiConverterRustBuffer {
+    typealias SwiftType = Int32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
     typealias SwiftType = Double?
 
@@ -2987,6 +3181,30 @@ fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3231,6 +3449,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_ffi_checksum_method_abacusengine_decimal_places() != 55512) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_decimal_separator() != 9540) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_duration_input() != 59349) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_enable_common_speed_overrides() != 236) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3297,6 +3521,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_decimal_places() != 26289) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_decimal_separator() != 10728) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_default_timezone() != 54096) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3304,6 +3531,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_default_timezone_with_daylight_saving() != 16120) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_duration_input() != 5843) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_follow_significant_figures() != 36224) {
