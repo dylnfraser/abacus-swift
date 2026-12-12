@@ -1,8 +1,43 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+### Breaking
+
+- All throwing APIs now throw `AbacusError` (a struct with a Swift-style `code`, plus `message`, `detail`, `note` and the error's location as `byteRange` / `range(in:)` / `nsRange(in:)`) instead of the generated `AbacusFfiError` with `UpperCamelCase` cases. Match with `catch let e as AbacusError where e.code == .unknownUnit`.
+- `setCurrencyRate(_:ratePerUSD:)` now throws for `USD`, unsupported currency codes, and rates that aren't positive, finite numbers (including tiny rates such as `1e-320`, which previously produced `$inf`). `updateExchangeRates(json:)` applies the same rate checks and changes nothing if any rate is invalid.
+- `setVariable(_:value:)` now throws for names that aren't identifiers, are reserved words (`in`, `to`, `now`…), or name a unit or function (`m`, `sin`), and for NaN or infinite values.
+- `CurrencySync` throws `CurrencySyncError` (`.httpStatus(Int)`, `.responseTooLarge`, `.notHTTP`, `.invalidEncoding`) instead of `URLError(rawValue: statusCode)`, and stops reading responses larger than 256 KB (configurable).
+- The low-level `AbacusEngine.setDefaultTimezoneOffset` throws for offsets outside ±14 hours or an empty name.
+
+### Fixed
+
+- `Abacus(timeZone:)`, `AbacusSession(timeZone:)` and `setDefaultTimezone(_: TimeZone?)` follow daylight saving time instead of freezing the offset in effect when they were called. City and IANA names in expressions (`"New York"`, `"Europe/Paris"`) also follow daylight saving (New York in July is EDT, not EST).
+- `"1 year 2 months"` is 14 months instead of `0.17 yr²`; calendar units fold like other same-unit sequences (`1 year 2 months 3 days to days`). Adjacent quantities of the same kind that can't be folded (`30 min 1 h`, `$5 $50`) are an error instead of a squared unit.
+- Expressions with thousands of repeated units (`1 m m m …`) evaluate in linear rather than quadratic time.
+- `evalCompound` formats negative values with one leading sign and rejects values too large to break down instead of dropping units.
+- `to` and `as` without a value before them (`"to days"`, `"as EST"`) are errors instead of times relative to now; `"in 3 days"` still works.
+- Lenient evaluation handles assignments (`evalLenient("x = 50 + 20 +")`).
+- `completions(for:cursorByte:)` snaps an offset inside a multi-byte character back to the character's start instead of treating it as the end of the line.
+- Very large `decimalPlaces` / `significantFigures` values are clamped instead of crashing.
+- `cargo build --workspace` builds (the `full` feature now enables the engine features it needs).
 
 ### Added
+
+- `CalculationResult.lowValue` / `highValue` for intervals, and `dateTimestamp` / `date` for dates.
+- `HighlightSpan.range(in:)` / `nsRange(in:)`, `CompletionResult.startIndex(in:)` / `replacementRange(in:cursor:)`, and `AbacusError.range(in:)` / `nsRange(in:)` for converting UTF-8 byte offsets.
+- `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`.
+- CI (`swift test`, Rust build, clippy, workspace build) and a release workflow that publishes the XCFrameworks as release assets referenced by `binaryTarget(url:checksum:)`.
+
+### Engine and build
+
+- The `abacus` engine is pinned to `7e7d14f` (the engine's `audit-fixes` branch, based on `bacd20b`) instead of `32ba2cc`, which was on no branch.
+- `AbacusLite` builds with a pinned nightly (`nightly-2026-11-28`).
+- The `Abacus` and `AbacusLite` Swift wrappers are one shared source file.
+
+### Previously in this release
+
+#### Added
 
 - Upgraded `abacus` engine to `0.2.0` (`32ba2cc`), bringing the bytecode VM, city & IANA timezone aliases, base literals & radix conversions (`0xFF`, `255 in hex`/`bin`/`oct`/`dec`), thousands grouping, compound unit breakdown, lenient evaluation, binary-size and hot-path optimizations, and theme-agnostic editor helpers.
 - Lock-free static one-shot evaluation helpers (`Abacus.evaluate(_:)`, `Abacus.eval(_:)`, `Abacus.scalar(_:)`, `Abacus.evaluateLenient(_:)`) backed by `abacus::Abacus::shared()`.
@@ -14,7 +49,7 @@
 - New `AbacusLite` SwiftPM product (`AbacusLite.xcframework`), built with `abacus`'s lightweight `launcher` preset (`units`, `currencies`, `date`, `number-scales`), `release-small` (`opt-level = "z"`, `panic = "abort"`), and nightly `-Z build-std=std,panic_abort` + `-C panic=immediate-abort`.
 - Added `--variant full|lite|all` (`--full`, `--lite`) and `--small` flags to `scripts/build-xcframework.sh`.
 
-### Changed
+#### Changed
 
 - Pure reciprocal units now default to `UnitStyle.mixed` (negative exponents, e.g. `"0.2 s^-1"` for `1 / 5 s to 1/s`). Set `abacus.unitStyle = .fractional` to format pure reciprocals as `"1/s"`.
 - `now` and `today` now default to UTC; pass a `Foundation.TimeZone` via `Abacus(timeZone: .current)` or `setDefaultTimezone(_:)` for local time.

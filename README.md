@@ -12,7 +12,8 @@ import Abacus
 // Lock-free one-shot evaluation (no instance allocation)
 let quick = try Abacus.eval("10 N * 5 m") // "50 J"
 
-// Stateful engine instance (defaults to UTC for dates; pass `timeZone: .current` for local time)
+// Stateful engine instance (defaults to UTC for dates; pass `timeZone: .current` for local time,
+// which follows daylight saving time — see "Time Zones" below)
 let abacus = Abacus(timeZone: .current)
 
 // Unit reduction and dimensional arithmetic
@@ -23,7 +24,13 @@ print(res.unit)        // Optional("J")
 
 // Intervals
 let interval = try abacus.evaluate("[1 m, 2 m] + 50 cm")
-print(interval.display) // "[1.5 m, 2.5 m]"
+print(interval.display)   // "[1.5 m, 2.5 m]"
+print(interval.lowValue)  // Optional(1.5)
+print(interval.highValue) // Optional(2.5)
+
+// Dates
+let launch = try abacus.evaluate("2026-08-07 14:00 UTC")
+print(launch.date)        // Optional(2026-08-07 14:00:00 +0000)
 
 // Currency
 let eur = try abacus.evaluate("$100 in EUR")
@@ -36,17 +43,41 @@ let force = try abacus.evaluate("mass * accel")
 print(force.display) // "784 N"
 ```
 
+The static `Abacus.evaluate(_:)` / `eval(_:)` / `scalar(_:)` / `evaluateLenient(_:)` helpers use a
+shared, read-only engine: assignments such as `"x = 5"` throw `AbacusError` with code
+`.assignmentNotSupported`. Create an `Abacus` instance to define variables.
+
+### Errors
+
+Every throwing method throws `AbacusError`, which has a `code`, a `message`, the offending `detail`
+(unit, function, token…), an optional `note`, and — when the engine knows it — where in the
+expression the problem is:
+
+```swift
+let expr = "5 m + 3 s"
+do {
+    try abacus.eval(expr)
+} catch let error as AbacusError {
+    error.code              // .incompatibleDimensions
+    error.note              // "m + s"
+    error.range(in: expr)   // the "+" (Range<String.Index>); nsRange(in:) for NSAttributedString
+}
+
+// Or filter by code
+do { try abacus.eval("foo + 1") } catch let error as AbacusError where error.code == .unknownUnit { /* ... */ }
+```
+
 ### Compiled Expressions (Bytecode VM)
 
 Compile an expression once and evaluate it repeatedly as variables change:
 
 ```swift
 let abacus = Abacus()
-abacus.setVariable("x", value: 0)
+try abacus.setVariable("x", value: 0)
 let expr = try abacus.compile("x^2 + 2*x + 1")
 
 for x in [1.0, 2.0, 3.0] {
-    abacus.setVariable("x", value: x)
+    try abacus.setVariable("x", value: x)
     let y = try abacus.scalar(expr) // 4.0, 9.0, 16.0 (skips string formatting)
 }
 ```
@@ -61,16 +92,41 @@ abacus.thousandsSeparator = true
 try abacus.evalLenient("what is 15% of $84?") // "$12.60"
 try abacus.evalLenient("50 + 20 +")           // "70"
 try abacus.evalLenient("sqrt(144")            // "12"
+try abacus.evalLenient("tip = 15% of $84")    // "$12.60", and defines `tip`
 
 // Compound unit breakdown & number bases
 try abacus.evalCompound("5000 s", units: ["h", "min", "s"]) // "1 h 23 min 20 s"
 try abacus.eval("255 in hex")                               // "0xff"
 
-// Theme-agnostic highlighting & dimension-aware autocomplete
-let spans = abacus.highlight("10 km in m")
-let line = "10 km in m"
+// Theme-agnostic highlighting & dimension-aware autocomplete (Abacus only, not AbacusLite)
+let line = "20 °C + 5 µm"
+for span in abacus.highlight(line) {
+    let range = span.range(in: line)      // Range<String.Index>
+    let nsRange = span.nsRange(in: line)  // NSRange, for NSAttributedString / NSTextStorage
+}
 let completions = abacus.completions(for: line, cursor: line.endIndex)
+let replace = completions.replacementRange(in: line, cursor: line.endIndex)
 ```
+
+Highlight spans, `CompletionResult.startByte` and `AbacusError.byteRange` are UTF-8 byte offsets.
+Don't use them as `String` or `NSString` offsets directly — characters such as `°`, `µ`, `€` and
+emoji take several bytes. Use the `range(in:)`, `nsRange(in:)` and `startIndex(in:)` helpers.
+
+### Time Zones
+
+`Abacus(timeZone:)`, `AbacusSession(timeZone:)` and `setDefaultTimezone(_: TimeZone?)` follow the
+zone's daylight-saving rules, so a New York date in July shows EDT and one in January shows EST.
+The engine has US/Canada, European, south-eastern Australian, New Zealand and Egyptian rules, and
+matches a Foundation zone to one of them using the zone's transitions this year. Zones without
+daylight saving are exact. Zones whose rules match none of the engine's (for example Chile,
+Israel, Paraguay or Lord Howe Island) use the offset in effect when you set the zone, so they can
+be an hour off for part of the year.
+
+Rules are applied as they are today to every year, so dates before a region's current rules were
+adopted may be an hour off.
+
+String zones: city and IANA names (`"New York"`, `"Europe/Paris"`) follow daylight saving;
+abbreviations (`"EST"`, `"CEST"`) and offsets (`"+05:30"`) are fixed.
 
 ### Async / Concurrency
 
@@ -125,13 +181,36 @@ Then choose the product that fits your app:
 .product(name: "AbacusLite", package: "abacus-swift")
 ```
 
+**Use one product per app or extension target, not both.** Both are static libraries containing the
+Rust runtime (for example `_rust_eh_personality`), so linking both into one binary fails with
+duplicate symbols, and both modules export the same Swift type names (`Abacus`, `AbacusSession`,
+`CalculationResult`…). An app can use `Abacus` while its widget or extension uses `AbacusLite`.
+
 Supports macOS 13+ and iOS 16+.
 
-The package includes prebuilt universal static XCFrameworks (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed.
+The package uses prebuilt universal static XCFrameworks (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed. Releases download them from the GitHub release assets, verified by the checksums in `Package.swift`. To build them yourself, see Development.
+
+### Crash Behaviour
+
+The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic):
+
+- **`AbacusLite`** is built with `panic = "immediate-abort"` for size, so a panic **terminates the
+  host process** immediately.
+- **`Abacus`** turns a panic in a throwing call into a thrown error, but a panic inside a
+  non-throwing call (a property getter or setter, `highlight`, `completions`, `removeVariable`…)
+  crashes through the generated bindings' `try!`.
+
+If you evaluate untrusted input in a process that must not crash, run it in a separate process
+(an XPC service, for example).
+
+## License
+
+MIT — see [LICENSE](LICENSE). The binaries include third-party code; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Development
 
-Rebuilding the Rust bindings and XCFrameworks requires Rust and the Apple targets (plus `nightly` with `rust-src` for `AbacusLite`):
+Rebuilding the Rust bindings and XCFrameworks requires Rust and the Apple targets. `AbacusLite` is built with a pinned nightly (`nightly-2026-11-28`, set in `scripts/build-xcframework.sh`; override it with `ABACUS_NIGHTLY`), which the script installs if needed. Locally built frameworks in `Frameworks/` take precedence over the release downloads.
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
@@ -146,3 +225,10 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aar
 
 swift test
 ```
+
+### Releasing
+
+Run the **Release** workflow (`.github/workflows/release.yml`) with a version such as `0.2.0`. It
+builds both frameworks, runs the tests, uploads the zipped frameworks as release assets, writes
+their checksums into `Package.swift` (via `scripts/package-release.sh`), and commits and tags that
+change. Add the version's section to `CHANGELOG.md` first.
