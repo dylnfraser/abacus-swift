@@ -475,6 +475,14 @@ pub struct CalculationResult {
     /// Seconds since 1970-01-01T00:00:00Z of a date result. Dates without a timezone are
     /// read as UTC wall-clock time.
     pub date_timestamp: Option<f64>,
+    /// Offset from UTC, in seconds, of a date result's timezone at that instant (daylight saving
+    /// included). `None` for dates without a timezone and for other kinds.
+    pub date_utc_offset_seconds: Option<i32>,
+    /// The timezone label in effect at a date result's instant (`"EDT"`, `"CET"`, `"+05:30"`).
+    pub date_time_zone_name: Option<String>,
+    /// Whether a date result carries a time of day (`tomorrow at 9am`, `now`) rather than being
+    /// a whole day (`tomorrow`). `None` for other kinds.
+    pub date_has_time: Option<bool>,
 }
 
 /// A pre-compiled expression for fast repeated evaluation.
@@ -536,6 +544,9 @@ fn build_calculation_result(
         low_value: None,
         high_value: None,
         date_timestamp: None,
+        date_utc_offset_seconds: None,
+        date_time_zone_name: None,
+        date_has_time: None,
     };
     match eval_res {
         abacus::EvalResult::Scalar(val) => {
@@ -551,7 +562,13 @@ fn build_calculation_result(
         }
         abacus::EvalResult::Date(date) => {
             result.kind = ResultKind::Date;
-            result.date_timestamp = Some(date.to_epoch_milliseconds() as f64 / 1000.0);
+            let instant_ms = date.to_epoch_milliseconds();
+            result.date_timestamp = Some(instant_ms as f64 / 1000.0);
+            if let Some(tz) = &date.timezone {
+                result.date_utc_offset_seconds = Some(tz.offset_at_utc(instant_ms) * 60);
+                result.date_time_zone_name = Some(tz.name_at_utc(instant_ms).to_string());
+            }
+            result.date_has_time = Some(date.has_time());
         }
         #[cfg(feature = "full")]
         abacus::EvalResult::Hash(_) => result.kind = ResultKind::Hash,
