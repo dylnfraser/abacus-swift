@@ -171,6 +171,35 @@ pub enum ResultKind {
     Hash,
 }
 
+/// How decimals are written in input expressions. Results are always displayed with a `.`.
+#[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecimalSeparator {
+    /// `1.5`, with `,` separating function arguments (`max(1.5, 2)`). The default.
+    Period,
+    /// `1,5`, with `.` grouping thousands (`1.234,5`). A `,` between two digits is a decimal
+    /// comma, so arguments are separated with `;` (`max(1,5; 2,5)`) or `, ` with a space.
+    Comma,
+}
+
+impl From<DecimalSeparator> for abacus::DecimalSeparator {
+    fn from(d: DecimalSeparator) -> Self {
+        match d {
+            DecimalSeparator::Period => Self::Period,
+            DecimalSeparator::Comma => Self::Comma,
+        }
+    }
+}
+
+impl From<abacus::DecimalSeparator> for DecimalSeparator {
+    fn from(d: abacus::DecimalSeparator) -> Self {
+        match d {
+            abacus::DecimalSeparator::Comma => Self::Comma,
+            // `abacus::DecimalSeparator` is non-exhaustive; anything else reads as the default.
+            _ => Self::Period,
+        }
+    }
+}
+
 /// Angle unit assumed for bare numbers passed to trig functions and returned by inverse trig.
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AngleMode {
@@ -1023,6 +1052,29 @@ impl AbacusEngine {
     pub fn implicit_multiplication(&self) -> bool {
         let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
         engine.implicit_multiplication()
+    }
+
+    /// How decimals are written in input (`1.5` or `1,5`).
+    pub fn set_decimal_separator(&self, separator: DecimalSeparator) {
+        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        engine.set_decimal_separator(separator.into());
+    }
+
+    pub fn decimal_separator(&self) -> DecimalSeparator {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        engine.decimal_separator().into()
+    }
+
+    /// Duration input for timer fields: `m` is minutes and adjacent durations add
+    /// (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+    pub fn set_duration_input(&self, enabled: bool) {
+        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        engine.set_duration_input(enabled);
+    }
+
+    pub fn duration_input(&self) -> bool {
+        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        engine.duration_input()
     }
 
     pub fn set_snap_cancellation(&self, enabled: bool) {
