@@ -1,5 +1,30 @@
 // swift-tools-version: 5.9
+import Foundation
 import PackageDescription
+
+// MARK: - Binary Frameworks
+//
+// Releases publish the XCFrameworks as GitHub release assets (see .github/workflows/release.yml
+// and scripts/package-release.sh, which fill in the version and checksums below). A checkout that
+// has built the frameworks locally (./scripts/build-xcframework.sh writes them to Frameworks/)
+// uses those instead, so development and CI never download anything.
+let releaseVersion = "0.0.0"
+let abacusChecksum = ""
+let abacusliteChecksum = ""
+
+let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+
+func frameworkTarget(name: String, framework: String, checksum: String) -> Target {
+    let localPath = "Frameworks/\(framework).xcframework"
+    if FileManager.default.fileExists(atPath: "\(packageRoot)/\(localPath)") || checksum.isEmpty {
+        return .binaryTarget(name: name, path: localPath)
+    }
+    return .binaryTarget(
+        name: name,
+        url: "https://github.com/dylnfraser/abacus-swift/releases/download/\(releaseVersion)/\(framework).xcframework.zip",
+        checksum: checksum
+    )
+}
 
 let package = Package(
     name: "abacus-swift",
@@ -19,10 +44,7 @@ let package = Package(
     ],
     targets: [
         // MARK: - Full Engine
-        .binaryTarget(
-            name: "AbacusFramework",
-            path: "Frameworks/Abacus.xcframework"
-        ),
+        frameworkTarget(name: "AbacusFramework", framework: "Abacus", checksum: abacusChecksum),
         .target(
             name: "AbacusFFI",
             path: "Sources/AbacusFFI",
@@ -53,10 +75,7 @@ let package = Package(
         ),
 
         // MARK: - Lightweight Lite Preset
-        .binaryTarget(
-            name: "AbacusLiteFramework",
-            path: "Frameworks/AbacusLite.xcframework"
-        ),
+        frameworkTarget(name: "AbacusLiteFramework", framework: "AbacusLite", checksum: abacusliteChecksum),
         .target(
             name: "AbacusLiteFFI",
             path: "Sources/AbacusLiteFFI",
@@ -76,14 +95,19 @@ let package = Package(
                 "AbacusLiteRS",
                 "AbacusLiteFramework"
             ],
-            path: "Sources/AbacusLite"
+            path: "Sources/AbacusLite",
+            // Sources/AbacusLite/*.swift are symlinks to Sources/Abacus; this flag compiles out
+            // full-only APIs.
+            swiftSettings: [.define("ABACUS_LITE")]
         ),
         .testTarget(
             name: "AbacusLiteTests",
             dependencies: [
                 "AbacusLite"
             ],
-            path: "Tests/AbacusLiteTests"
+            path: "Tests/AbacusLiteTests",
+            // AuditFixTests.swift is a symlink to Tests/AbacusTests/AuditFixTests.swift.
+            swiftSettings: [.define("ABACUS_LITE")]
         )
     ]
 )

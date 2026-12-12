@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust (build, clippy, workspace)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo fmt --all --check
+      # The full and lite crates share src/lib.rs; building them together catches engine
+      # feature-unification breakage (audit item 11).
+      - run: cargo build --locked --workspace
+      - run: cargo build --locked -p abacus_lite_ffi
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked -p abacus_lite_ffi --all-targets -- -D warnings
+
+  swift:
+    name: Swift (build frameworks, swift test)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # Builds both XCFrameworks from source (the Lite build installs the pinned nightly), so
+      # tests run against binaries built from this commit rather than whatever is checked in.
+      - run: ./scripts/build-xcframework.sh --variant all
+      - name: Check generated bindings are up to date
+        run: git diff --exit-code -- Sources/AbacusRS Sources/AbacusLiteRS Sources/AbacusFFI Sources/AbacusLiteFFI
+      - run: swift test

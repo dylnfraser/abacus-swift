@@ -11,9 +11,15 @@ set -euo pipefail
 #   --small                   Use `release-small` (opt-level = "z", panic = "abort") for the `full`
 #                             variant too. The `lite` variant always uses `release-small` with
 #                             nightly `-Z build-std=std,panic_abort` and `-C panic=immediate-abort`.
+#
+# Environment:
+#   ABACUS_NIGHTLY            Nightly toolchain for the `lite` variant (default: pinned below).
+#                             Changing it changes the Lite binary; bump it deliberately.
 
 VARIANT="all"
 SMALL_FULL=false
+# Pinned so Lite builds are reproducible (build-std and panic=immediate-abort are unstable).
+NIGHTLY="${ABACUS_NIGHTLY:-nightly-2026-11-28}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -34,7 +40,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h|--help)
-            sed -n '3,13p' "$0"
+            sed -n '3,17p' "$0"
             exit 0
             ;;
         *)
@@ -76,12 +82,12 @@ if [[ "${VARIANT}" == "full" || "${VARIANT}" == "all" ]]; then
 fi
 
 if [[ "${VARIANT}" == "lite" || "${VARIANT}" == "all" ]]; then
-    if ! rustup toolchain list | grep -q "^nightly"; then
-        echo "==> Installing Rust nightly toolchain with rust-src for AbacusLite..."
-        rustup toolchain install nightly --component rust-src
-    elif ! rustup component list --toolchain nightly --installed | grep -q "^rust-src"; then
-        echo "==> Adding rust-src component to nightly toolchain..."
-        rustup component add rust-src --toolchain nightly
+    if ! rustup toolchain list | grep -q "^${NIGHTLY}"; then
+        echo "==> Installing Rust ${NIGHTLY} with rust-src for AbacusLite..."
+        rustup toolchain install "${NIGHTLY}" --profile minimal --component rust-src
+    elif ! rustup component list --toolchain "${NIGHTLY}" --installed | grep -q "^rust-src"; then
+        echo "==> Adding rust-src component to ${NIGHTLY}..."
+        rustup component add rust-src --toolchain "${NIGHTLY}"
     fi
 fi
 
@@ -96,7 +102,7 @@ build_variant() {
 
     echo ""
     if [[ "${use_nightly_build_std}" == "true" ]]; then
-        echo "==> Compiling ${pkg} (nightly release-small + build-std + panic=immediate-abort)..."
+        echo "==> Compiling ${pkg} (${NIGHTLY} release-small + build-std + panic=immediate-abort)..."
     else
         echo "==> Compiling ${pkg} (profile: ${profile})..."
     fi
@@ -106,7 +112,7 @@ build_variant() {
             echo "    Building ${pkg} for ${target}..."
             if [[ "${use_nightly_build_std}" == "true" ]]; then
                 RUSTFLAGS="-Z unstable-options -C panic=immediate-abort" \
-                    cargo +nightly build --locked \
+                    cargo "+${NIGHTLY}" build --locked \
                     --profile "${profile}" \
                     --package "${pkg}" \
                     --lib \

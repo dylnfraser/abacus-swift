@@ -1,0 +1,45 @@
+name: Release
+
+# Builds both XCFrameworks, publishes them as release assets, and tags a commit whose
+# Package.swift points at them with matching checksums (audit item 14).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. 0.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate version
+        run: |
+          [[ "${{ inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use MAJOR.MINOR.PATCH"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/${{ inputs.version }}"; then
+            echo "Tag ${{ inputs.version }} already exists"; exit 1
+          fi
+      - run: ./scripts/build-xcframework.sh --variant all
+      - run: swift test
+      - name: Package frameworks and pin checksums
+        run: ./scripts/package-release.sh "${{ inputs.version }}"
+      - name: Commit, tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Package.swift
+          git commit -m "Release ${{ inputs.version }}"
+          git tag "${{ inputs.version }}"
+          git push origin HEAD "${{ inputs.version }}"
+          gh release create "${{ inputs.version }}" \
+            --title "${{ inputs.version }}" \
+            --notes "See CHANGELOG.md." \
+            build/release/Abacus.xcframework.zip \
+            build/release/AbacusLite.xcframework.zip
