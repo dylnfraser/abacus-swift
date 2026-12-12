@@ -695,7 +695,7 @@ public protocol AbacusEngineProtocol : AnyObject {
     
     /**
      * Duration input for timer fields: `m` is minutes and adjacent durations add
-     * (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+     * (`1h 30m` is 90 minutes). Off by default, so `m` is meters.
      */
     func setDurationInput(enabled: Bool) 
     
@@ -1175,7 +1175,7 @@ open func setDefaultTimezoneWithDaylightSaving(standardName: String, standardOff
     
     /**
      * Duration input for timer fields: `m` is minutes and adjacent durations add
-     * (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+     * (`1h 30m` is 90 minutes). Off by default, so `m` is meters.
      */
 open func setDurationInput(enabled: Bool) {try! rustCall() {
     uniffi_abacus_ffi_fn_method_abacusengine_set_duration_input(self.uniffiClonePointer(),

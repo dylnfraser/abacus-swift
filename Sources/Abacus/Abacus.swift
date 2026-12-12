@@ -400,7 +400,7 @@ public final class Abacus: @unchecked Sendable {
 
     /// Returns sorted, non-overlapping spans for theme-agnostic syntax highlighting.
     ///
-    /// Span offsets are UTF-8 bytes; use `HighlightSpan.range(in:)` or `nsRange(in:)` to colour text.
+    /// Span offsets are UTF-8 bytes; use `HighlightSpan.range(in:)` or `nsRange(in:)` to color text.
     public func highlight(_ expr: String) -> [HighlightSpan] {
         engine.highlight(expr: expr)
     }
@@ -546,7 +546,7 @@ public final class Abacus: @unchecked Sendable {
     }
 
     /// Duration input for timer fields: `m` means minutes and adjacent durations add, so
-    /// `1h 30m` is 90 minutes (`1h 30m in s` is 5400 s). Off by default, so `m` is metres.
+    /// `1h 30m` is 90 minutes (`1h 30m in s` is 5400 s). Off by default, so `m` is meters.
     public var durationInput: Bool {
         get { engine.durationInput() }
         set { engine.setDurationInput(enabled: newValue) }

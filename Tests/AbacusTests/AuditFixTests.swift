@@ -177,7 +177,7 @@ final class AuditFixTests: XCTestCase {
         for value in [Double.nan, .infinity, -.infinity] {
             assertInvalidArgument(try abacus.setVariable("x", value: value))
         }
-        // "m" still means metres.
+        // "m" still means meters.
         XCTAssertEqual(try abacus.eval("1 km to m"), "1000 m")
 
         let session = AbacusSession()

@@ -1083,7 +1083,7 @@ impl AbacusEngine {
     }
 
     /// Duration input for timer fields: `m` is minutes and adjacent durations add
-    /// (`1h 30m` is 90 minutes). Off by default, so `m` is metres.
+    /// (`1h 30m` is 90 minutes). Off by default, so `m` is meters.
     pub fn set_duration_input(&self, enabled: bool) {
         let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
         engine.set_duration_input(enabled);

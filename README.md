@@ -146,7 +146,7 @@ result.hasTime           // true; false for "tomorrow" on its own
 ### Decimal Commas & Duration Input
 
 Both are opt-in and available in `Abacus` and `AbacusLite`. By default `1.5` is a decimal and `m`
-is metres.
+is meters.
 
 ```swift
 let abacus = Abacus()
@@ -212,7 +212,7 @@ dependencies: [
 Then choose the product that fits your app:
 
 - **`Abacus`** — Full engine (units, scientific/humorous units, stats, distributions, hypothesis tests, linear regression, financial functions, intervals, significant figures, compiled bytecode VM, syntax highlighting & tab completion).
-- **`AbacusLite`** — Lightweight size-optimised preset (`units`, `currencies`, `date` with city/IANA timezones, `number-scales`, number bases, compound units, lenient mode, compiled expressions) built with `opt-level = "z"`, `panic = "abort"`, and nightly `build-std` + `panic=immediate-abort` for launchers, widgets, and extensions.
+- **`AbacusLite`** — Lightweight size-optimized preset (`units`, `currencies`, `date` with city/IANA timezones, `number-scales`, number bases, compound units, lenient mode, compiled expressions) built with `opt-level = "z"`, `panic = "abort"`, and nightly `build-std` + `panic=immediate-abort` for launchers, widgets, and extensions.
 
 ```swift
 // Full engine
@@ -231,7 +231,7 @@ Supports macOS 13+ and iOS 16+.
 
 The package uses prebuilt universal static XCFrameworks (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed. Releases download them from the GitHub release assets, verified by the checksums in `Package.swift`. To build them yourself, see Development.
 
-### Crash Behaviour
+### Crash Behavior
 
 The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic):
 
