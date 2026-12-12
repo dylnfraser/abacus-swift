@@ -157,6 +157,7 @@ build_variant() {
             generate \
             --library "${REPO_ROOT}/rust/target/aarch64-apple-darwin/${profile}/lib${lib_name}.dylib" \
             --language swift \
+            --no-format \
             --out-dir "${bindgen_dir}"
     )
 
