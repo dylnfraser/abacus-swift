@@ -26,6 +26,15 @@ func frameworkTarget(name: String, framework: String, checksum: String) -> Targe
     )
 }
 
+// Each XCFramework is a Rust static library with its own copy of the Rust runtime, so linking both
+// into one test bundle duplicates symbols such as `rust_eh_personality` (some linkers allow it,
+// others don't). Set ABACUS_TEST_VARIANT to `full` or `lite` to build only that variant's tests.
+let testVariant = ProcessInfo.processInfo.environment["ABACUS_TEST_VARIANT"]
+
+func includeTests(_ variant: String) -> Bool {
+    testVariant == nil || testVariant == variant
+}
+
 let package = Package(
     name: "abacus-swift",
     platforms: [
@@ -66,13 +75,6 @@ let package = Package(
             ],
             path: "Sources/Abacus"
         ),
-        .testTarget(
-            name: "AbacusTests",
-            dependencies: [
-                "Abacus"
-            ],
-            path: "Tests/AbacusTests"
-        ),
 
         // MARK: - Lightweight Lite Preset
         frameworkTarget(name: "AbacusLiteFramework", framework: "AbacusLite", checksum: abacusliteChecksum),
@@ -99,15 +101,26 @@ let package = Package(
             // Sources/AbacusLite/*.swift are symlinks to Sources/Abacus; this flag compiles out
             // full-only APIs.
             swiftSettings: [.define("ABACUS_LITE")]
-        ),
-        .testTarget(
-            name: "AbacusLiteTests",
-            dependencies: [
-                "AbacusLite"
-            ],
-            path: "Tests/AbacusLiteTests",
-            // AuditFixTests.swift is a symlink to Tests/AbacusTests/AuditFixTests.swift.
-            swiftSettings: [.define("ABACUS_LITE")]
         )
     ]
+        + (includeTests("full") ? [
+            .testTarget(
+                name: "AbacusTests",
+                dependencies: [
+                    "Abacus"
+                ],
+                path: "Tests/AbacusTests"
+            )
+        ] : [])
+        + (includeTests("lite") ? [
+            .testTarget(
+                name: "AbacusLiteTests",
+                dependencies: [
+                    "AbacusLite"
+                ],
+                path: "Tests/AbacusLiteTests",
+                // AuditFixTests.swift is a symlink to Tests/AbacusTests/AuditFixTests.swift.
+                swiftSettings: [.define("ABACUS_LITE")]
+            )
+        ] : [])
 )
