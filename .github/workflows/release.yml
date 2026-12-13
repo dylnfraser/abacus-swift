@@ -25,7 +25,13 @@ jobs:
             echo "Tag ${{ inputs.version }} already exists"; exit 1
           fi
       - run: ./scripts/build-xcframework.sh --variant all
+      # One run per variant: both Rust static libraries in one test bundle duplicate runtime symbols.
       - run: swift test
+        env:
+          ABACUS_TEST_VARIANT: full
+      - run: swift test
+        env:
+          ABACUS_TEST_VARIANT: lite
       - name: Package frameworks and pin checksums
         run: ./scripts/package-release.sh "${{ inputs.version }}"
       - name: Commit, tag and publish
