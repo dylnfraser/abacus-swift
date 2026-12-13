@@ -3533,7 +3533,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_default_timezone_with_daylight_saving() != 16120) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_duration_input() != 5843) {
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_set_duration_input() != 38762) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_set_follow_significant_figures() != 36224) {
