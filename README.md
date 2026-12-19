@@ -205,7 +205,7 @@ Add the package dependency to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/dylnfraser/abacus-swift.git", from: "0.2.0")
+    .package(url: "https://github.com/dylnfraser/abacus-swift.git", from: "0.4.0")
 ]
 ```
 

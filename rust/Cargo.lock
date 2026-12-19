@@ -9,7 +9,7 @@ source = "git+https://github.com/dylnfraser/abacus?rev=0e1c9285e4bcc11611161f179
 
 [[package]]
 name = "abacus_ffi"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "abacus",
  "thiserror",
