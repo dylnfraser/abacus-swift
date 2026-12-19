@@ -10,7 +10,7 @@ set -euo pipefail
 case "${1:-}" in
     "") ;;
     -h|--help)
-        sed -n '3,7p' "$0"
+        sed -n '4,8p' "$0"
         exit 0
         ;;
     *)
