@@ -36,4 +36,6 @@ strip = "debuginfo"
 debug = 0
 incremental = false
 overflow-checks = false
-
+# Must stay `unwind`: UniFFI catches panics at the FFI boundary and reports them to Swift as
+# errors. With `abort`, any engine panic kills the host process.
+panic = "unwind"

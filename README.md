@@ -223,12 +223,18 @@ The package uses a prebuilt universal static XCFramework (`arm64` + `x86_64` for
 
 ### Crash Behavior
 
-The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic), a panic in a throwing call becomes a thrown error, but a panic inside a non-throwing call (a
-property getter or setter, `highlight`, `completions`, `removeVariable`…) crashes through the
-generated bindings' `try!`.
+The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic), the host process keeps
+running:
 
-If you evaluate untrusted input in a process that must not crash, run it in a separate process
-(an XPC service, for example).
+- Throwing calls (`eval`, `evaluate`, `compile`, setters that validate input…) throw an
+  `AbacusError` with code `.internalError`.
+- `highlight` and `completions` return no spans or candidates.
+- The engine stays usable afterwards; later calls work as before.
+
+Plain property getters and setters don't parse input and aren't guarded; a panic there would still
+crash through the generated bindings' `try!`. Stack overflow and running out of memory abort the
+process in any Rust or Swift code, so if you evaluate untrusted input in a process that must never
+crash, run it in a separate process (an XPC service, for example).
 
 ## License
 

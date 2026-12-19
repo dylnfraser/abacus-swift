@@ -91,6 +91,16 @@ public struct AbacusError: Error, Equatable, Sendable, CustomStringConvertible, 
         }
     }
 
+    /// Wraps an error from the bindings other than `AbacusFfiError`: a Rust panic, which UniFFI
+    /// reports as an internal error.
+    init(internal error: Error) {
+        self.code = .internalError
+        self.detail = nil
+        self.message = "Internal error: \(error.localizedDescription)"
+        self.byteRange = nil
+        self.note = nil
+    }
+
     /// The location of the error in `source` (the expression that was evaluated), or `nil` if
     /// the engine did not report one.
     public func range(in source: String) -> Range<String.Index>? {
@@ -104,13 +114,16 @@ public struct AbacusError: Error, Equatable, Sendable, CustomStringConvertible, 
     }
 }
 
-/// Runs an FFI call, translating its error into ``AbacusError``.
+/// Runs an FFI call, translating its error into ``AbacusError``. A Rust panic becomes
+/// ``AbacusError/Code/internalError`` instead of escaping as UniFFI's internal error type.
 @inline(__always)
 func bridged<T>(_ body: () throws -> T) throws -> T {
     do {
         return try body()
     } catch let error as AbacusFfiError {
         throw AbacusError(error)
+    } catch {
+        throw AbacusError(internal: error)
     }
 }
 

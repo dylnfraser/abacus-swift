@@ -5,6 +5,19 @@ import XCTest
 
 final class AuditFixTests: XCTestCase {
 
+    // MARK: - Panics
+
+    func testPanicBecomesInternalError() {
+        struct RustPanic: LocalizedError {
+            var errorDescription: String? { "index out of bounds" }
+        }
+        XCTAssertThrowsError(try bridged { throw RustPanic() }) { error in
+            let error = error as? AbacusError
+            XCTAssertEqual(error?.code, .internalError)
+            XCTAssertEqual(error?.message, "Internal error: index out of bounds")
+        }
+    }
+
     // MARK: - Time zones (items 3, 4, 5)
 
     /// The UTC instant of `components` interpreted as wall-clock time in `zone`, per Foundation.

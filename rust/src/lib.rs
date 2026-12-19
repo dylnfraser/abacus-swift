@@ -33,6 +33,8 @@ pub enum AbacusErrorCode {
     LockFailure,
     /// Any other evaluation error.
     EvaluationError,
+    /// The engine hit an internal bug (a Rust panic). The engine is still usable.
+    InternalError,
 }
 
 /// A UTF-8 byte range within the evaluated expression.
@@ -554,6 +556,12 @@ fn build_calculation_result(
         abacus::EvalResult::Hash(_) => result.kind = ResultKind::Hash,
     }
     result
+}
+
+/// Runs `f`, returning `fallback` if it panics. For non-throwing exports: UniFFI turns a panic in
+/// one into a crash, because the generated Swift calls it with `try!`.
+fn or_on_panic<T>(fallback: T, f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(fallback)
 }
 
 #[inline]
@@ -1189,20 +1197,24 @@ impl AbacusEngine {
 
 #[uniffi::export]
 impl AbacusEngine {
-    /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+    /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting,
+    /// or no spans if the engine panics.
     pub fn highlight(&self, expr: &str) -> Vec<HighlightSpan> {
         let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        abacus::editor::highlight(&engine, expr)
-            .into_iter()
-            .map(|(span, kind)| HighlightSpan {
-                start: span.start as u32,
-                end: span.end as u32,
-                kind: kind.into(),
-            })
-            .collect()
+        or_on_panic(Vec::new(), || {
+            abacus::editor::highlight(&engine, expr)
+                .into_iter()
+                .map(|(span, kind)| HighlightSpan {
+                    start: span.start as u32,
+                    end: span.end as u32,
+                    kind: kind.into(),
+                })
+                .collect()
+        })
     }
 
-    /// Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+    /// Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset), or
+    /// no candidates if the engine panics.
     pub fn completions(&self, line: &str, cursor_byte: u32) -> CompletionResult {
         let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
         // Snap an offset inside a multi-byte character back to that character's start, and
@@ -1211,18 +1223,24 @@ impl AbacusEngine {
         while !line.is_char_boundary(cursor) {
             cursor -= 1;
         }
-        let (start, items) = abacus::editor::completions(&engine, line, cursor);
-        CompletionResult {
-            start_byte: start as u32,
-            items: items
-                .into_iter()
-                .map(|c| CompletionItem {
-                    name: c.name,
-                    kind: c.kind.into(),
-                    detail: c.detail,
-                })
-                .collect(),
-        }
+        let empty = CompletionResult {
+            start_byte: cursor as u32,
+            items: Vec::new(),
+        };
+        or_on_panic(empty, || {
+            let (start, items) = abacus::editor::completions(&engine, line, cursor);
+            CompletionResult {
+                start_byte: start as u32,
+                items: items
+                    .into_iter()
+                    .map(|c| CompletionItem {
+                        name: c.name,
+                        kind: c.kind.into(),
+                        detail: c.detail,
+                    })
+                    .collect(),
+            }
+        })
     }
 
     pub fn set_significant_figures(&self, sig_figs: Option<u32>) {
@@ -1259,6 +1277,12 @@ impl AbacusEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn or_on_panic_returns_fallback() {
+        assert_eq!(or_on_panic(1, || 2), 2);
+        assert_eq!(or_on_panic(1, || panic!("engine bug")), 1);
+    }
 
     #[test]
     fn engine_recovers_from_poisoned_lock() {
