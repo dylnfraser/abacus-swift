@@ -4,8 +4,16 @@
 
 ### Breaking
 
-- Removed the `AbacusLite` product and `AbacusLite.xcframework`. Use `Abacus`.
+- Removed the `AbacusLite` product and `AbacusLite.xcframework`. Use `Abacus`, which has everything `AbacusLite` had under the same names, plus the full engine, at the cost of a larger binary: replace `.product(name: "AbacusLite", …)` with `.product(name: "Abacus", …)` and `import AbacusLite` with `import Abacus`. SwiftPM's `from: "0.3.0"` allows any version below 1.0.0, so `swift package update` moves those apps to 0.4.0; pin `exact: "0.3.0"` to stay on `AbacusLite`.
+- `AbacusErrorCode` has a new case, `.internalError`. A `switch` over `AbacusError.code` without a `default:` must handle it.
 - Removed the `--variant`, `--full`, `--lite` and `--small` options from `scripts/build-xcframework.sh`.
+- Building from source: removed the `rust/lite` crate, the `full` Cargo feature (its engine features are now always on) and the `release-small` profile. Swift tests no longer read `ABACUS_TEST_VARIANT`.
+
+### Changed
+
+- `.lockFailure` is no longer thrown; the case remains so existing code compiles.
+- The release profile sets `panic = "unwind"` explicitly, which panic recovery depends on.
+- CI runs the Rust tests in release, including a stack-depth test on a 512 KB stack and a random-input test across every FFI entry point.
 
 ### Fixed
 

@@ -67,6 +67,10 @@ do {
 do { try abacus.eval("foo + 1") } catch let error as AbacusError where error.code == .unknownUnit { /* ... */ }
 ```
 
+`.internalError` means the engine hit an internal bug rather than a problem with the expression
+(see [Crash Behavior](#crash-behavior)). New codes can be added in minor releases, so give a
+`switch` over `error.code` a `default:` case.
+
 ### Compiled Expressions (Bytecode VM)
 
 Compile an expression once and evaluate it repeatedly as variables change:
@@ -221,6 +225,20 @@ Supports macOS 13+ and iOS 16+.
 
 The package uses a prebuilt universal static XCFramework (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed. Releases download it from the GitHub release assets, verified by the checksum in `Package.swift`. To build it yourself, see Development.
 
+### Upgrading from 0.3
+
+- **`AbacusLite` was removed.** Replace `.product(name: "AbacusLite", package: "abacus-swift")`
+  with `.product(name: "Abacus", package: "abacus-swift")` and `import AbacusLite` with
+  `import Abacus`. `Abacus` has everything `AbacusLite` had, under the same names, plus the full
+  engine, at the cost of a larger binary. Because `from: "0.3.0"` allows any version below 1.0.0,
+  `swift package update` picks up 0.4.0; to stay on `AbacusLite`, pin `exact: "0.3.0"`.
+- **`AbacusErrorCode` has a new `.internalError` case.** A `switch` over `error.code` without a
+  `default:` needs a case for it.
+- **`.lockFailure` is no longer thrown.** The engine recovers from a panic instead (see
+  [Crash Behavior](#crash-behavior)).
+
+See [CHANGELOG.md](CHANGELOG.md) for everything else.
+
 ### Crash Behavior
 
 The engine is fuzzed, and CI runs random input through every entry point of the Swift bindings. If
@@ -278,11 +296,19 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aar
 ./scripts/build-xcframework.sh
 
 swift test
+
+# Rust tests, in release as shipped (the stack-depth test depends on optimized frame sizes)
+cd rust && cargo test --release
 ```
+
+The Rust tests include a random-input test over every FFI entry point. It runs 2,000 inputs by
+default; CI runs 100,000. Set `ABACUS_FUZZ_ITERS` to run more and `ABACUS_FUZZ_SEED` to try
+different inputs, for example `ABACUS_FUZZ_ITERS=1000000 ABACUS_FUZZ_SEED=7 cargo test --release
+random_inputs`.
 
 ### Releasing
 
-Run the **Release** workflow (`.github/workflows/release.yml`) with a version such as `0.2.0`. It
+Run the **Release** workflow (`.github/workflows/release.yml`) with a version such as `0.4.0`. It
 builds the framework, runs the tests, uploads the zipped framework as a release asset, writes
 its checksum into `Package.swift` (via `scripts/package-release.sh`), and commits and tags that
 change. Add the version's section to `CHANGELOG.md` first.
