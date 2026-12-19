@@ -554,7 +554,8 @@ public protocol AbacusEngineProtocol : AnyObject {
     func compile(expr: String) throws  -> CompiledExpression
     
     /**
-     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset), or
+     * no candidates if the engine panics.
      */
     func completions(line: String, cursorByte: UInt32)  -> CompletionResult
     
@@ -625,7 +626,8 @@ public protocol AbacusEngineProtocol : AnyObject {
     func followSignificantFigures()  -> Bool
     
     /**
-     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting,
+     * or no spans if the engine panics.
      */
     func highlight(expr: String)  -> [HighlightSpan]
     
@@ -861,7 +863,8 @@ open func compile(expr: String)throws  -> CompiledExpression {
 }
     
     /**
-     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset).
+     * Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset), or
+     * no candidates if the engine panics.
      */
 open func completions(line: String, cursorByte: UInt32) -> CompletionResult {
     return try!  FfiConverterTypeCompletionResult.lift(try! rustCall() {
@@ -1023,7 +1026,8 @@ open func followSignificantFigures() -> Bool {
 }
     
     /**
-     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
+     * Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting,
+     * or no spans if the engine panics.
      */
 open func highlight(expr: String) -> [HighlightSpan] {
     return try!  FfiConverterSequenceTypeHighlightSpan.lift(try! rustCall() {
@@ -2029,13 +2033,17 @@ public enum AbacusErrorCode {
      */
     case invalidArgument
     /**
-     * The engine's lock was poisoned by a panic on another thread.
+     * No longer thrown: the engine recovers its lock after a panic. Kept for source compatibility.
      */
     case lockFailure
     /**
      * Any other evaluation error.
      */
     case evaluationError
+    /**
+     * The engine hit an internal bug (a Rust panic). The engine is still usable.
+     */
+    case internalError
 }
 
 
@@ -2094,6 +2102,8 @@ public struct FfiConverterTypeAbacusErrorCode: FfiConverterRustBuffer {
         case 22: return .lockFailure
         
         case 23: return .evaluationError
+        
+        case 24: return .internalError
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2193,6 +2203,10 @@ public struct FfiConverterTypeAbacusErrorCode: FfiConverterRustBuffer {
         
         case .evaluationError:
             writeInt(&buf, Int32(23))
+        
+        
+        case .internalError:
+            writeInt(&buf, Int32(24))
         
         }
     }
@@ -3440,7 +3454,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_ffi_checksum_method_abacusengine_compile() != 23628) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_ffi_checksum_method_abacusengine_completions() != 3231) {
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_completions() != 36091) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_date_format() != 64247) {
@@ -3488,7 +3502,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_abacus_ffi_checksum_method_abacusengine_follow_significant_figures() != 8945) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_abacus_ffi_checksum_method_abacusengine_highlight() != 40178) {
+    if (uniffi_abacus_ffi_checksum_method_abacusengine_highlight() != 62918) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_abacus_ffi_checksum_method_abacusengine_implicit_multiplication() != 46148) {
