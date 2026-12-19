@@ -8,8 +8,8 @@ import PackageDescription
 // and scripts/package-release.sh, which fill in the version and checksum below). A checkout that
 // has built the framework locally (./scripts/build-xcframework.sh writes it to Frameworks/)
 // uses that instead, so development and CI never download anything.
-let releaseVersion = "0.3.0"
-let abacusChecksum = "8c73272950f02b8fc401054f8ab76ccdfff117f6512fa621dfd3219d5b073bb8"
+let releaseVersion = "0.4.0"
+let abacusChecksum = "43f53681d4ce1bfa909d8f6fca29c2037c088d2c64f4416a83107b4ca299fb77"
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 
