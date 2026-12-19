@@ -223,18 +223,28 @@ The package uses a prebuilt universal static XCFramework (`arm64` + `x86_64` for
 
 ### Crash Behavior
 
-The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic), the host process keeps
-running:
+The engine is fuzzed, and CI runs random input through every entry point of the Swift bindings. If
+the engine still hits an internal bug (a Rust panic), your app keeps running:
 
-- Throwing calls (`eval`, `evaluate`, `compile`, setters that validate input…) throw an
-  `AbacusError` with code `.internalError`.
-- `highlight` and `completions` return no spans or candidates.
-- The engine stays usable afterwards; later calls work as before.
+- Throwing calls (`eval`, `evaluate`, `compile`, `setVariable`…) throw an `AbacusError` with code
+  `.internalError`.
+- Non-throwing calls fall back: `highlight` and `completions` return nothing, property getters
+  return the default value, and setters leave the setting unchanged.
+- The engine stays usable afterwards.
 
-Plain property getters and setters don't parse input and aren't guarded; a panic there would still
-crash through the generated bindings' `try!`. Stack overflow and running out of memory abort the
-process in any Rust or Swift code, so if you evaluate untrusted input in a process that must never
-crash, run it in a separate process (an XPC service, for example).
+Deeply nested input (`((((…))))` 100,000 levels deep) throws `.recursionLimitExceeded` instead of
+overflowing the stack, even on the 512 KB stack of a background thread.
+
+Running out of memory still terminates the process, as it does for any Swift or Rust code. If you
+evaluate untrusted input in a process that must never crash, run it in a separate process (an XPC
+service, for example).
+
+### Input Size
+
+Evaluation time grows with the length of the input: everyday expressions are fast, but megabytes
+of input can take seconds. If you evaluate as the user types (a launcher, a widget, a search
+field), evaluate off the main thread (`AbacusSession`, or a `Task`) so a huge paste can't stall the
+UI, and cap the input length. A few thousand characters is far more than any real expression.
 
 ## License
 
