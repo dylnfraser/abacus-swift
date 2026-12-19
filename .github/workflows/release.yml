@@ -1,6 +1,6 @@
 name: Release
 
-# Builds both XCFrameworks, publishes them as release assets, and tags a commit whose
+# Builds the XCFramework, publishes it as a release asset, and tags a commit whose
 # Package.swift points at them with matching checksums (audit item 14).
 on:
   workflow_dispatch:
@@ -24,15 +24,9 @@ jobs:
           if git ls-remote --exit-code --tags origin "refs/tags/${{ inputs.version }}"; then
             echo "Tag ${{ inputs.version }} already exists"; exit 1
           fi
-      - run: ./scripts/build-xcframework.sh --variant all
-      # One run per variant: both Rust static libraries in one test bundle duplicate runtime symbols.
+      - run: ./scripts/build-xcframework.sh
       - run: swift test
-        env:
-          ABACUS_TEST_VARIANT: full
-      - run: swift test
-        env:
-          ABACUS_TEST_VARIANT: lite
-      - name: Package frameworks and pin checksums
+      - name: Package framework and pin checksum
         run: ./scripts/package-release.sh "${{ inputs.version }}"
       - name: Commit, tag and publish
         env:
@@ -47,5 +41,4 @@ jobs:
           gh release create "${{ inputs.version }}" \
             --title "${{ inputs.version }}" \
             --notes "See CHANGELOG.md." \
-            build/release/Abacus.xcframework.zip \
-            build/release/AbacusLite.xcframework.zip
+            build/release/Abacus.xcframework.zip

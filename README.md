@@ -98,7 +98,7 @@ try abacus.evalLenient("tip = 15% of $84")    // "$12.60", and defines `tip`
 try abacus.evalCompound("5000 s", units: ["h", "min", "s"]) // "1 h 23 min 20 s"
 try abacus.eval("255 in hex")                               // "0xff"
 
-// Theme-agnostic highlighting & dimension-aware autocomplete (Abacus only, not AbacusLite)
+// Theme-agnostic highlighting & dimension-aware autocomplete
 let line = "20 °C + 5 µm"
 for span in abacus.highlight(line) {
     let range = span.range(in: line)      // Range<String.Index>
@@ -145,7 +145,7 @@ result.hasTime           // true; false for "tomorrow" on its own
 
 ### Decimal Commas & Duration Input
 
-Both are opt-in and available in `Abacus` and `AbacusLite`. By default `1.5` is a decimal and `m`
+Both are opt-in. By default `1.5` is a decimal and `m`
 is meters.
 
 ```swift
@@ -209,37 +209,23 @@ dependencies: [
 ]
 ```
 
-Then choose the product that fits your app:
-
-- **`Abacus`** — Full engine (units, scientific/humorous units, stats, distributions, hypothesis tests, linear regression, financial functions, intervals, significant figures, compiled bytecode VM, syntax highlighting & tab completion).
-- **`AbacusLite`** — Lightweight size-optimized preset (`units`, `currencies`, `date` with city/IANA timezones, `number-scales`, number bases, compound units, lenient mode, compiled expressions) built with `opt-level = "z"`, `panic = "abort"`, and nightly `build-std` + `panic=immediate-abort` for launchers, widgets, and extensions.
+Then add the `Abacus` product to your target:
 
 ```swift
-// Full engine
 .product(name: "Abacus", package: "abacus-swift")
-
-// Lightweight lite preset (same `Abacus` / `AbacusSession` Swift API)
-.product(name: "AbacusLite", package: "abacus-swift")
 ```
 
-**Use one product per app or extension target, not both.** Both are static libraries containing the
-Rust runtime (for example `_rust_eh_personality`), so linking both into one binary fails with
-duplicate symbols, and both modules export the same Swift type names (`Abacus`, `AbacusSession`,
-`CalculationResult`…). An app can use `Abacus` while its widget or extension uses `AbacusLite`.
+It includes the full engine: units, scientific/humorous units, stats, distributions, hypothesis tests, linear regression, financial functions, intervals, significant figures, compiled bytecode VM, syntax highlighting & tab completion.
 
 Supports macOS 13+ and iOS 16+.
 
-The package uses prebuilt universal static XCFrameworks (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed. Releases download them from the GitHub release assets, verified by the checksums in `Package.swift`. To build them yourself, see Development.
+The package uses a prebuilt universal static XCFramework (`arm64` + `x86_64` for macOS and iOS Simulator, `arm64` for iOS) generated via Mozilla UniFFI, so consumers do not need Rust installed. Releases download it from the GitHub release assets, verified by the checksum in `Package.swift`. To build it yourself, see Development.
 
 ### Crash Behavior
 
-The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic):
-
-- **`AbacusLite`** is built with `panic = "immediate-abort"` for size, so a panic **terminates the
-  host process** immediately.
-- **`Abacus`** turns a panic in a throwing call into a thrown error, but a panic inside a
-  non-throwing call (a property getter or setter, `highlight`, `completions`, `removeVariable`…)
-  crashes through the generated bindings' `try!`.
+The Rust engine is fuzzed, but if it hits an internal bug (a Rust panic), a panic in a throwing call becomes a thrown error, but a panic inside a non-throwing call (a
+property getter or setter, `highlight`, `completions`, `removeVariable`…) crashes through the
+generated bindings' `try!`.
 
 If you evaluate untrusted input in a process that must not crash, run it in a separate process
 (an XPC service, for example).
@@ -247,12 +233,12 @@ If you evaluate untrusted input in a process that must not crash, run it in a se
 ## License
 
 The Swift wrapper, the Rust FFI crate and the abacus engine are MIT — see [LICENSE](LICENSE). The
-prebuilt XCFrameworks also contain third-party code under MIT, Apache-2.0 and MPL-2.0 (UniFFI); see
+prebuilt XCFramework also contains third-party code under MIT, Apache-2.0 and MPL-2.0 (UniFFI); see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Redistributing in an app
 
-You may ship `Abacus` or `AbacusLite`, including the bundled XCFrameworks, in free or commercial
+You may ship `Abacus`, including the bundled XCFramework, in free or commercial
 apps, extensions and widgets, closed source or open. To comply:
 
 - Include the MIT notice from [LICENSE](LICENSE) and the notices in
@@ -267,18 +253,13 @@ beyond the notices.
 
 ## Development
 
-Rebuilding the Rust bindings and XCFrameworks requires Rust and the Apple targets. `AbacusLite` is built with a pinned nightly (`nightly-2026-11-28`, set in `scripts/build-xcframework.sh`; override it with `ABACUS_NIGHTLY`), which the script installs if needed. Locally built frameworks in `Frameworks/` take precedence over the release downloads.
+Rebuilding the Rust bindings and XCFramework requires Rust and the Apple targets. A locally built framework in `Frameworks/` takes precedence over the release download.
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
-# Build both Abacus.xcframework and AbacusLite.xcframework
+# Build Abacus.xcframework
 ./scripts/build-xcframework.sh
-
-# Or build a single variant (and optionally optimize the full variant for size with --small)
-./scripts/build-xcframework.sh --full
-./scripts/build-xcframework.sh --full --small
-./scripts/build-xcframework.sh --lite
 
 swift test
 ```
@@ -286,6 +267,6 @@ swift test
 ### Releasing
 
 Run the **Release** workflow (`.github/workflows/release.yml`) with a version such as `0.2.0`. It
-builds both frameworks, runs the tests, uploads the zipped frameworks as release assets, writes
-their checksums into `Package.swift` (via `scripts/package-release.sh`), and commits and tags that
+builds the framework, runs the tests, uploads the zipped framework as a release asset, writes
+its checksum into `Package.swift` (via `scripts/package-release.sh`), and commits and tags that
 change. Add the version's section to `CHANGELOG.md` first.

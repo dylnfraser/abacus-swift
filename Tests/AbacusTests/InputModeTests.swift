@@ -1,12 +1,7 @@
-// Opt-in input modes: decimal commas and duration input. Shared by AbacusTests and
-// AbacusLiteTests (Tests/AbacusLiteTests/InputModeTests.swift is a symlink to this file).
+// Opt-in input modes: decimal commas and duration input.
 import Foundation
 import XCTest
-#if ABACUS_LITE
-@testable import AbacusLite
-#else
 @testable import Abacus
-#endif
 
 final class InputModeTests: XCTestCase {
 
@@ -23,9 +18,7 @@ final class InputModeTests: XCTestCase {
         XCTAssertEqual(try abacus.eval("1,5 + 2,5"), "4")
         XCTAssertEqual(try abacus.evaluateLenient("1,5 + 2,5 +").display, "4")
         XCTAssertEqual(try abacus.eval("1.234,5 * 2"), "2469")
-        #if !ABACUS_LITE
-        XCTAssertEqual(try abacus.eval("max(1,5; 2,5)"), "2.5")  // `max` is not in Lite
-        #endif
+        XCTAssertEqual(try abacus.eval("max(1,5; 2,5)"), "2.5")
         // A `.` that is not a thousands group is an error, not a guess.
         XCTAssertThrowsError(try abacus.eval("1.5 + 2.5")) { error in
             XCTAssertEqual((error as? AbacusError)?.code, .invalidNumber)

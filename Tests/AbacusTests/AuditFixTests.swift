@@ -1,13 +1,7 @@
-// Regression tests for the Abacus-swift audit fixes. Shared by AbacusTests and AbacusLiteTests
-// (Tests/AbacusLiteTests/AuditFixTests.swift is a symlink to this file); `ABACUS_LITE` is defined
-// for the lite test target.
+// Regression tests for the Abacus-swift audit fixes.
 import Foundation
 import XCTest
-#if ABACUS_LITE
-@testable import AbacusLite
-#else
 @testable import Abacus
-#endif
 
 final class AuditFixTests: XCTestCase {
 
@@ -276,7 +270,6 @@ final class AuditFixTests: XCTestCase {
         XCTAssertNil(scalar.lowValue)
     }
 
-    #if !ABACUS_LITE
     func testIntervalResultFields() throws {
         let abacus = Abacus()
         let interval = try abacus.evaluate("[1 m, 2 m] + 50 cm")
@@ -330,7 +323,6 @@ final class AuditFixTests: XCTestCase {
         abacus.decimalPlaces = -5
         XCTAssertEqual(abacus.decimalPlaces, 0)
     }
-    #endif
 
     // MARK: - Concurrency
 

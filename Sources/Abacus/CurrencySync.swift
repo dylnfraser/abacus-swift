@@ -1,11 +1,5 @@
-// Shared by the `Abacus` and `AbacusLite` targets (Sources/AbacusLite/CurrencySync.swift is a
-// symlink to this file).
 import Foundation
-#if ABACUS_LITE
-import AbacusLiteRS
-#else
 import AbacusRS
-#endif
 
 /// An error fetching exchange rates.
 public enum CurrencySyncError: Error, Equatable, Sendable, LocalizedError {

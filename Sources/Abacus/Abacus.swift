@@ -1,12 +1,5 @@
-// This file is shared by the `Abacus` and `AbacusLite` targets (Sources/AbacusLite/Abacus.swift is a
-// symlink to it). `ABACUS_LITE` is defined for the lite target; wrap full-only APIs in
-// `#if !ABACUS_LITE`.
 import Foundation
-#if ABACUS_LITE
-@_exported import AbacusLiteRS
-#else
 @_exported import AbacusRS
-#endif
 
 // MARK: - Swift Concurrency Conformances
 
@@ -45,14 +38,12 @@ extension UnitStyle: @unchecked Sendable {}
 extension DateFormat: @unchecked Sendable {}
 extension WeekendDays: @unchecked Sendable {}
 extension AbacusErrorCode: @unchecked Sendable {}
-#if !ABACUS_LITE
 extension IntervalStyle: @unchecked Sendable {}
 extension HighlightKind: @unchecked Sendable {}
 extension HighlightSpan: @unchecked Sendable {}
 extension CompletionKind: @unchecked Sendable {}
 extension CompletionItem: @unchecked Sendable {}
 extension CompletionResult: @unchecked Sendable {}
-#endif
 
 // MARK: - Errors
 
@@ -151,7 +142,6 @@ func clampedUInt32(_ value: Int) -> UInt32 {
     UInt32(clamping: value)
 }
 
-#if !ABACUS_LITE
 extension HighlightSpan {
     /// This span as a range of `source` (the string passed to `highlight(_:)`).
     public func range(in source: String) -> Range<String.Index>? {
@@ -176,7 +166,6 @@ extension CompletionResult {
         return start..<cursor
     }
 }
-#endif
 
 // MARK: - Engine Helpers Shared by Abacus and AbacusSession
 
@@ -260,9 +249,6 @@ struct DaylightSavingTransitions {
 /// read-only evaluations, highlighting, and completions run in parallel) and provides
 /// an idiomatic Swift interface supporting arithmetic, dimensional analysis, interval
 /// calculations, dates/timezones, compiled bytecode evaluation, and currency conversions.
-///
-/// In `AbacusLite`, stats, distributions, financial functions, intervals, significant figures,
-/// and the editor helpers are omitted for a minimal binary footprint.
 ///
 /// All methods throw ``AbacusError``.
 public final class Abacus: @unchecked Sendable {
@@ -395,7 +381,6 @@ public final class Abacus: @unchecked Sendable {
         try bridged { try engine.evalCompiledScalar(compiled: compiled) }
     }
 
-    #if !ABACUS_LITE
     // MARK: - Editor Helpers (Highlighting & Completions)
 
     /// Returns sorted, non-overlapping spans for theme-agnostic syntax highlighting.
@@ -418,7 +403,6 @@ public final class Abacus: @unchecked Sendable {
         let byteOffset = clampedUInt32(line.utf8.distance(from: line.startIndex, to: cursor))
         return engine.completions(line: line, cursorByte: byteOffset)
     }
-    #endif
 
     // MARK: - Variables & Currencies
 
@@ -504,7 +488,6 @@ public final class Abacus: @unchecked Sendable {
         set { engine.setDecimalPlaces(places: newValue.map(clampedUInt32)) }
     }
 
-    #if !ABACUS_LITE
     public var significantFigures: Int? {
         get { engine.significantFigures().map(Int.init) }
         set { engine.setSignificantFigures(sigFigs: newValue.map(clampedUInt32)) }
@@ -514,7 +497,6 @@ public final class Abacus: @unchecked Sendable {
         get { engine.followSignificantFigures() }
         set { engine.setFollowSignificantFigures(enabled: newValue) }
     }
-    #endif
 
     public var strictDimensions: Bool {
         get { engine.strictDimensions() }
@@ -552,12 +534,10 @@ public final class Abacus: @unchecked Sendable {
         set { engine.setDurationInput(enabled: newValue) }
     }
 
-    #if !ABACUS_LITE
     public var intervalStyle: IntervalStyle? {
         get { engine.intervalStyle() }
         set { engine.setIntervalStyle(style: newValue) }
     }
-    #endif
 
     public var dateFormat: DateFormat {
         get { engine.dateFormat() }
@@ -678,7 +658,6 @@ public actor AbacusSession {
         try bridged { try engine.evalCompiledScalar(compiled: compiled) }
     }
 
-    #if !ABACUS_LITE
     // MARK: - Editor Helpers
 
     public func highlight(_ expr: String) -> [HighlightSpan] {
@@ -693,7 +672,6 @@ public actor AbacusSession {
         let byteOffset = clampedUInt32(line.utf8.distance(from: line.startIndex, to: cursor))
         return engine.completions(line: line, cursorByte: byteOffset)
     }
-    #endif
 
     // MARK: - Variables & Currencies
 
@@ -754,7 +732,6 @@ public actor AbacusSession {
     }
     public func decimalPlaces() -> Int? { engine.decimalPlaces().map(Int.init) }
 
-    #if !ABACUS_LITE
     public func setSignificantFigures(_ sigFigs: Int?) {
         engine.setSignificantFigures(sigFigs: sigFigs.map(clampedUInt32))
     }
@@ -764,7 +741,6 @@ public actor AbacusSession {
         engine.setFollowSignificantFigures(enabled: enabled)
     }
     public func followSignificantFigures() -> Bool { engine.followSignificantFigures() }
-    #endif
 
     public func setStrictDimensions(_ strict: Bool) { engine.setStrictDimensions(strict: strict) }
     public func strictDimensions() -> Bool { engine.strictDimensions() }
@@ -788,10 +764,8 @@ public actor AbacusSession {
     public func setDurationInput(_ enabled: Bool) { engine.setDurationInput(enabled: enabled) }
     public func durationInput() -> Bool { engine.durationInput() }
 
-    #if !ABACUS_LITE
     public func setIntervalStyle(_ style: IntervalStyle?) { engine.setIntervalStyle(style: style) }
     public func intervalStyle() -> IntervalStyle? { engine.intervalStyle() }
-    #endif
 
     public func setDateFormat(_ format: DateFormat) { engine.setDateFormat(format: format) }
     public func dateFormat() -> DateFormat { engine.dateFormat() }

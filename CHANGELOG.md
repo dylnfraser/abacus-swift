@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- Removed the `AbacusLite` product and `AbacusLite.xcframework`. Use `Abacus`.
+- Removed the `--variant`, `--full`, `--lite` and `--small` options from `scripts/build-xcframework.sh`.
+
 ## 0.3.0
 
 ### Added

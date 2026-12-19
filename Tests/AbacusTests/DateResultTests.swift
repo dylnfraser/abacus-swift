@@ -1,12 +1,7 @@
-// Structured date results: instant, timezone and whether a time was given. Shared by
-// AbacusTests and AbacusLiteTests (Tests/AbacusLiteTests/DateResultTests.swift is a symlink).
+// Structured date results: instant, timezone and whether a time was given.
 import Foundation
 import XCTest
-#if ABACUS_LITE
-@testable import AbacusLite
-#else
 @testable import Abacus
-#endif
 
 final class DateResultTests: XCTestCase {
 
