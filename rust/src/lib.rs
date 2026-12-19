@@ -479,7 +479,7 @@ pub struct CompiledExpression {
 impl CompiledExpression {
     /// Returns the original source text of the compiled expression.
     pub fn source(&self) -> String {
-        self.inner.source().to_string()
+        or_on_panic(String::new(), || self.inner.source().to_string())
     }
 }
 
@@ -558,8 +558,8 @@ fn build_calculation_result(
     result
 }
 
-/// Runs `f`, returning `fallback` if it panics. For non-throwing exports: UniFFI turns a panic in
-/// one into a crash, because the generated Swift calls it with `try!`.
+/// Runs `f`, returning `fallback` if it panics. Every non-throwing export goes through this: UniFFI
+/// turns a panic in one into a crash, because the generated Swift calls it with `try!`.
 fn or_on_panic<T>(fallback: T, f: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(fallback)
 }
@@ -727,12 +727,25 @@ impl AbacusEngine {
     // A panic while the write lock is held poisons it. The engine's state is still valid (a panic
     // can at worst leave one assignment half-applied), so recover instead of failing every later
     // call.
-    fn read(&self) -> Result<std::sync::RwLockReadGuard<'_, abacus::Abacus>, AbacusFfiError> {
-        Ok(self.inner.read().unwrap_or_else(|e| e.into_inner()))
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, abacus::Abacus> {
+        self.inner.read().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, abacus::Abacus>, AbacusFfiError> {
-        Ok(self.inner.write().unwrap_or_else(|e| e.into_inner()))
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, abacus::Abacus> {
+        self.inner.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Reads from the engine, returning `fallback` if it panics (for a setting, its default). The
+    /// generated Swift calls non-throwing exports with `try!`, so a panic must not reach UniFFI.
+    fn get<T>(&self, fallback: T, f: impl FnOnce(&abacus::Abacus) -> T) -> T {
+        let engine = self.read();
+        or_on_panic(fallback, || f(&engine))
+    }
+
+    /// Changes a setting, leaving it as it was if the engine panics (see `get`).
+    fn update(&self, f: impl FnOnce(&mut abacus::Abacus)) {
+        let mut engine = self.write();
+        or_on_panic((), || f(&mut engine));
     }
 
     /// Runs an assignment under the write lock.
@@ -740,7 +753,7 @@ impl AbacusEngine {
         &self,
         expr: &str,
     ) -> Result<(abacus::EvalResult, AbacusEngineGuard<'_>), AbacusFfiError> {
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         let eval_res = engine
             .eval_mut_detailed(expr)
             .map_err(|d| AbacusFfiError::from_diagnostic(d, Some(expr)))?;
@@ -753,7 +766,7 @@ impl AbacusEngine {
         &self,
         expr: &str,
     ) -> Result<(abacus::EvalResult, AbacusEngineGuard<'_>), AbacusFfiError> {
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         let strict_err = match engine.eval_mut_detailed(expr) {
             Ok(res) => return Ok((res, engine)),
             Err(diag) => AbacusFfiError::from_diagnostic(diag, Some(expr)),
@@ -792,7 +805,7 @@ impl AbacusEngine {
             let (eval_res, engine) = self.assign(expr)?;
             Ok(build_calculation_result(&engine, &eval_res))
         } else {
-            let engine = self.read()?;
+            let engine = self.read();
             let eval_res = engine
                 .eval_detailed(expr)
                 .map_err(|d| AbacusFfiError::from_diagnostic(d, Some(expr)))?;
@@ -807,7 +820,7 @@ impl AbacusEngine {
             let (eval_res, engine) = self.assign(expr)?;
             Ok(engine.format_result(&eval_res))
         } else {
-            let engine = self.read()?;
+            let engine = self.read();
             engine
                 .eval_to_string(expr)
                 .map_err(|e| located_error(&engine, expr, e))
@@ -821,7 +834,7 @@ impl AbacusEngine {
             let (eval_res, _engine) = self.assign(expr)?;
             Ok(extract_scalar(&eval_res))
         } else {
-            let engine = self.read()?;
+            let engine = self.read();
             let eval_res = engine
                 .eval(expr)
                 .map_err(|e| located_error(&engine, expr, e))?;
@@ -837,7 +850,7 @@ impl AbacusEngine {
             let (eval_res, engine) = self.assign_lenient(expr)?;
             return Ok(build_calculation_result(&engine, &eval_res));
         }
-        let engine = self.read()?;
+        let engine = self.read();
         let eval_res = engine
             .eval_lenient_detailed(expr)
             .map_err(|d| AbacusFfiError::from_diagnostic(d, Some(expr)))?;
@@ -850,7 +863,7 @@ impl AbacusEngine {
             let (eval_res, engine) = self.assign_lenient(expr)?;
             return Ok(engine.format_result(&eval_res));
         }
-        let engine = self.read()?;
+        let engine = self.read();
         let eval_res = engine
             .eval_lenient_detailed(expr)
             .map_err(|d| AbacusFfiError::from_diagnostic(d, Some(expr)))?;
@@ -860,7 +873,7 @@ impl AbacusEngine {
     /// Evaluates `expr` as a scalar and formats it broken down across `units`
     /// (e.g., `"5000 s"` across `["h", "min", "s"]` -> `"1 h 23 min 20 s"`).
     pub fn eval_compound(&self, expr: &str, units: Vec<String>) -> Result<String, AbacusFfiError> {
-        let engine = self.read()?;
+        let engine = self.read();
         let unit_refs: Vec<&str> = units.iter().map(String::as_str).collect();
         engine
             .eval_compound(expr, &unit_refs)
@@ -871,7 +884,7 @@ impl AbacusEngine {
 
     /// Compiles an expression once for fast repeated evaluation against changing variables/settings.
     pub fn compile(&self, expr: &str) -> Result<Arc<CompiledExpression>, AbacusFfiError> {
-        let engine = self.read()?;
+        let engine = self.read();
         let compiled = engine
             .compile(expr)
             .map_err(|d| AbacusFfiError::from_diagnostic(d, Some(expr)))?;
@@ -883,7 +896,7 @@ impl AbacusEngine {
         &self,
         compiled: &CompiledExpression,
     ) -> Result<CalculationResult, AbacusFfiError> {
-        let engine = self.read()?;
+        let engine = self.read();
         let eval_res = engine
             .eval_compiled(&compiled.inner)
             .map_err(|e| located_error(&engine, compiled.inner.source(), e))?;
@@ -895,7 +908,7 @@ impl AbacusEngine {
         &self,
         compiled: &CompiledExpression,
     ) -> Result<String, AbacusFfiError> {
-        let engine = self.read()?;
+        let engine = self.read();
         let eval_res = engine
             .eval_compiled(&compiled.inner)
             .map_err(|e| located_error(&engine, compiled.inner.source(), e))?;
@@ -908,7 +921,7 @@ impl AbacusEngine {
         &self,
         compiled: &CompiledExpression,
     ) -> Result<Option<f64>, AbacusFfiError> {
-        let engine = self.read()?;
+        let engine = self.read();
         let eval_res = engine
             .eval_compiled(&compiled.inner)
             .map_err(|e| located_error(&engine, compiled.inner.source(), e))?;
@@ -924,7 +937,7 @@ impl AbacusEngine {
         for (code, &rate) in &rates {
             validate_rate(code, rate)?;
         }
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         engine.update_rates_from_json(json_rates)?;
         Ok(())
     }
@@ -936,7 +949,7 @@ impl AbacusEngine {
     pub fn set_currency_rate(&self, code: &str, rate_per_usd: f64) -> Result<(), AbacusFfiError> {
         validate_currency_code(code)?;
         validate_rate(code, rate_per_usd)?;
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         engine.set_currency_rate(code, rate_per_usd);
         Ok(())
     }
@@ -951,7 +964,7 @@ impl AbacusEngine {
                 "value for '{name}' must be finite (got {value})"
             )));
         }
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         validate_variable_name(&engine, &name)?;
         engine.set_variable(name, value);
         Ok(())
@@ -959,155 +972,164 @@ impl AbacusEngine {
 
     /// Removes a single variable by name.
     pub fn remove_variable(&self, name: &str) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.remove_variable(name);
+        self.update(|engine| {
+            engine.remove_variable(name);
+        });
     }
 
     /// Removes all variables including standard mathematical constants.
     pub fn clear_variables(&self) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.clear_variables();
+        self.update(|engine| {
+            engine.clear_variables();
+        });
     }
 
     /// Resets user-defined variables back to standard mathematical constants (pi, e, tau, phi).
     pub fn reset_variables(&self) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.reset_standard_variables();
+        self.update(|engine| {
+            engine.reset_standard_variables();
+        });
     }
 
     // MARK: - Configuration Settings
 
     pub fn set_angle_mode(&self, mode: AngleMode) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_angle_mode(mode.into());
+        self.update(|engine| {
+            engine.set_angle_mode(mode.into());
+        });
     }
 
     pub fn angle_mode(&self) -> AngleMode {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.angle_mode().into()
+        self.get(AngleMode::Radians, |engine| engine.angle_mode().into())
     }
 
     pub fn set_notation(&self, notation: Notation) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_notation(notation.into());
+        self.update(|engine| {
+            engine.set_notation(notation.into());
+        });
     }
 
     pub fn notation(&self) -> Notation {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.notation().into()
+        self.get(Notation::Standard, |engine| engine.notation().into())
     }
 
     pub fn set_unit_style(&self, style: UnitStyle) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_unit_style(style.into());
+        self.update(|engine| {
+            engine.set_unit_style(style.into());
+        });
     }
 
     pub fn unit_style(&self) -> UnitStyle {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.unit_style().into()
+        self.get(UnitStyle::Mixed, |engine| engine.unit_style().into())
     }
 
     pub fn set_thousands_separator(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_thousands_separator(enabled);
+        self.update(|engine| {
+            engine.set_thousands_separator(enabled);
+        });
     }
 
     pub fn thousands_separator(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.thousands_separator()
+        self.get(false, |engine| engine.thousands_separator())
     }
 
     pub fn set_decimal_places(&self, places: Option<u32>) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_decimal_places(places.map(|p| p as usize));
+        self.update(|engine| {
+            engine.set_decimal_places(places.map(|p| p as usize));
+        });
     }
 
     pub fn decimal_places(&self) -> Option<u32> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.decimal_places().map(|p| p as u32)
+        self.get(None, |engine| engine.decimal_places().map(|p| p as u32))
     }
 
     pub fn set_strict_dimensions(&self, strict: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_strict_dimensions(strict);
+        self.update(|engine| {
+            engine.set_strict_dimensions(strict);
+        });
     }
 
     pub fn strict_dimensions(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.strict_dimensions()
+        self.get(false, |engine| engine.strict_dimensions())
     }
 
     pub fn set_auto_derived_units(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_auto_derived_units(enabled);
+        self.update(|engine| {
+            engine.set_auto_derived_units(enabled);
+        });
     }
 
     pub fn auto_derived_units(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.auto_derived_units()
+        self.get(true, |engine| engine.auto_derived_units())
     }
 
     pub fn set_implicit_multiplication(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_implicit_multiplication(enabled);
+        self.update(|engine| {
+            engine.set_implicit_multiplication(enabled);
+        });
     }
 
     pub fn implicit_multiplication(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.implicit_multiplication()
+        self.get(true, |engine| engine.implicit_multiplication())
     }
 
     /// How decimals are written in input (`1.5` or `1,5`).
     pub fn set_decimal_separator(&self, separator: DecimalSeparator) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_decimal_separator(separator.into());
+        self.update(|engine| {
+            engine.set_decimal_separator(separator.into());
+        });
     }
 
     pub fn decimal_separator(&self) -> DecimalSeparator {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.decimal_separator().into()
+        self.get(DecimalSeparator::Period, |engine| {
+            engine.decimal_separator().into()
+        })
     }
 
     /// Duration input for timer fields: `m` is minutes and adjacent durations add
     /// (`1h 30m` is 90 minutes). Off by default, so `m` is meters.
     pub fn set_duration_input(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_duration_input(enabled);
+        self.update(|engine| {
+            engine.set_duration_input(enabled);
+        });
     }
 
     pub fn duration_input(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.duration_input()
+        self.get(false, |engine| engine.duration_input())
     }
 
     pub fn set_snap_cancellation(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_snap_cancellation(enabled);
+        self.update(|engine| {
+            engine.set_snap_cancellation(enabled);
+        });
     }
 
     pub fn snap_cancellation(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.snap_cancellation()
+        self.get(true, |engine| engine.snap_cancellation())
     }
 
     pub fn set_date_format(&self, format: DateFormat) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_date_format(format.into());
+        self.update(|engine| {
+            engine.set_date_format(format.into());
+        });
     }
 
     pub fn date_format(&self) -> DateFormat {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.date_format().into()
+        self.get(DateFormat::MonthDayYear, |engine| {
+            engine.date_format().into()
+        })
     }
 
     pub fn set_weekend_days(&self, weekend: WeekendDays) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_weekend(weekend.into());
+        self.update(|engine| {
+            engine.set_weekend(weekend.into());
+        });
     }
 
     pub fn weekend_days(&self) -> WeekendDays {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.weekend().into()
+        self.get(WeekendDays::SaturdaySunday, |engine| {
+            engine.weekend().into()
+        })
     }
 
     /// Sets the default timezone by abbreviation, city, IANA name, or UTC offset string
@@ -1117,7 +1139,7 @@ impl AbacusEngine {
             Some(tz_str) => Some(abacus::TimeZone::parse(&tz_str)?),
             None => None,
         };
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         engine.set_default_timezone(parsed);
         Ok(())
     }
@@ -1134,7 +1156,7 @@ impl AbacusEngine {
     ) -> Result<(), AbacusFfiError> {
         let tz = abacus::TimeZone::new(name, offset_minutes)
             .map_err(|e| AbacusFfiError::invalid_argument(e.to_string()))?;
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         engine.set_default_timezone(tz);
         Ok(())
     }
@@ -1171,27 +1193,30 @@ impl AbacusEngine {
         let tz =
             abacus::TimeZone::with_dst(standard_name, standard_offset_minutes, rule, daylight_name)
                 .map_err(|e| AbacusFfiError::invalid_argument(e.to_string()))?;
-        let mut engine = self.write()?;
+        let mut engine = self.write();
         engine.set_default_timezone(tz);
         Ok(())
     }
 
     /// Enables common speed unit display overrides (`"mi/h"` -> `"mph"`, `"km/h"` -> `"kmph"`).
     pub fn enable_common_speed_overrides(&self) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.enable_common_speed_overrides();
+        self.update(|engine| {
+            engine.enable_common_speed_overrides();
+        });
     }
 
     /// Displays unit string `pattern` as `replacement` (e.g. `"mi/h"` -> `"mph"`).
     pub fn set_unit_display_override(&self, pattern: String, replacement: String) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_unit_display_override(pattern, replacement);
+        self.update(|engine| {
+            engine.set_unit_display_override(pattern, replacement);
+        });
     }
 
     /// Clears all custom unit display overrides.
     pub fn clear_unit_display_overrides(&self) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.clear_unit_display_overrides();
+        self.update(|engine| {
+            engine.clear_unit_display_overrides();
+        });
     }
 }
 
@@ -1200,9 +1225,8 @@ impl AbacusEngine {
     /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting,
     /// or no spans if the engine panics.
     pub fn highlight(&self, expr: &str) -> Vec<HighlightSpan> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        or_on_panic(Vec::new(), || {
-            abacus::editor::highlight(&engine, expr)
+        self.get(Vec::new(), |engine| {
+            abacus::editor::highlight(engine, expr)
                 .into_iter()
                 .map(|(span, kind)| HighlightSpan {
                     start: span.start as u32,
@@ -1216,7 +1240,6 @@ impl AbacusEngine {
     /// Returns dimension-aware tab-completion candidates at `cursor_byte` (UTF-8 byte offset), or
     /// no candidates if the engine panics.
     pub fn completions(&self, line: &str, cursor_byte: u32) -> CompletionResult {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
         // Snap an offset inside a multi-byte character back to that character's start, and
         // clamp past-the-end offsets, instead of treating them as the end of the line.
         let mut cursor = (cursor_byte as usize).min(line.len());
@@ -1227,8 +1250,8 @@ impl AbacusEngine {
             start_byte: cursor as u32,
             items: Vec::new(),
         };
-        or_on_panic(empty, || {
-            let (start, items) = abacus::editor::completions(&engine, line, cursor);
+        self.get(empty, |engine| {
+            let (start, items) = abacus::editor::completions(engine, line, cursor);
             CompletionResult {
                 start_byte: start as u32,
                 items: items
@@ -1244,56 +1267,37 @@ impl AbacusEngine {
     }
 
     pub fn set_significant_figures(&self, sig_figs: Option<u32>) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_significant_figures(sig_figs.map(|s| s as usize));
+        self.update(|engine| {
+            engine.set_significant_figures(sig_figs.map(|s| s as usize));
+        });
     }
 
     pub fn significant_figures(&self) -> Option<u32> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.significant_figures().map(|s| s as u32)
+        self.get(None, |engine| {
+            engine.significant_figures().map(|s| s as u32)
+        })
     }
 
     pub fn set_follow_significant_figures(&self, enabled: bool) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_follow_significant_figures(enabled);
+        self.update(|engine| {
+            engine.set_follow_significant_figures(enabled);
+        });
     }
 
     pub fn follow_significant_figures(&self) -> bool {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.follow_significant_figures()
+        self.get(false, |engine| engine.follow_significant_figures())
     }
 
     pub fn set_interval_style(&self, style: Option<IntervalStyle>) {
-        let mut engine = self.inner.write().unwrap_or_else(|e| e.into_inner());
-        engine.set_interval_style(style.map(Into::into));
+        self.update(|engine| {
+            engine.set_interval_style(style.map(Into::into));
+        });
     }
 
     pub fn interval_style(&self) -> Option<IntervalStyle> {
-        let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        engine.interval_style().map(Into::into)
+        self.get(None, |engine| engine.interval_style().map(Into::into))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn or_on_panic_returns_fallback() {
-        assert_eq!(or_on_panic(1, || 2), 2);
-        assert_eq!(or_on_panic(1, || panic!("engine bug")), 1);
-    }
-
-    #[test]
-    fn engine_recovers_from_poisoned_lock() {
-        let engine = AbacusEngine::new();
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = engine.inner.write().unwrap();
-            panic!("engine bug");
-        }));
-        assert!(engine.inner.is_poisoned());
-        assert_eq!(engine.eval_display("1 + 2").unwrap(), "3");
-        engine.set_variable_scalar("x".into(), 2.0).unwrap();
-        assert_eq!(engine.eval_display("x * 3").unwrap(), "6");
-    }
-}
+mod tests;

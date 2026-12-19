@@ -9,7 +9,7 @@
 
 ### Fixed
 
-- A Rust panic no longer crashes the host app: throwing calls throw `AbacusError` with the new `.internalError` code instead of UniFFI's internal `rustPanic` error, and `highlight` / `completions` return empty results instead of crashing.
+- A Rust panic no longer crashes the host app. Throwing calls throw `AbacusError` with the new `.internalError` code instead of UniFFI's internal `rustPanic` error. Non-throwing calls fall back instead of crashing: `highlight` / `completions` return empty results, property getters return the default value, and setters leave the setting unchanged.
 - `HighlightSpan.range(in:)` / `nsRange(in:)` return `nil` for a span whose `start` is after its `end` instead of crashing.
 - A panic during an assignment no longer leaves the engine throwing `.lockFailure` on every later call; the engine recovers its lock.
 
