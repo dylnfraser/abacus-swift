@@ -288,14 +288,12 @@ impl From<abacus::UnitStyle> for UnitStyle {
 }
 
 /// Interval formatting style (`[a, b]` vs `a..b`).
-#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntervalStyle {
     Bracket,
     Range,
 }
 
-#[cfg(feature = "full")]
 impl From<IntervalStyle> for abacus::IntervalStyle {
     fn from(s: IntervalStyle) -> Self {
         match s {
@@ -305,7 +303,6 @@ impl From<IntervalStyle> for abacus::IntervalStyle {
     }
 }
 
-#[cfg(feature = "full")]
 impl From<abacus::IntervalStyle> for IntervalStyle {
     fn from(s: abacus::IntervalStyle) -> Self {
         match s {
@@ -382,7 +379,6 @@ impl From<abacus::WeekendDays> for WeekendDays {
 }
 
 /// Semantic category of a syntax-highlighted byte range.
-#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HighlightKind {
     Number,
@@ -395,7 +391,6 @@ pub enum HighlightKind {
     Error,
 }
 
-#[cfg(feature = "full")]
 impl From<abacus::editor::HighlightKind> for HighlightKind {
     fn from(k: abacus::editor::HighlightKind) -> Self {
         match k {
@@ -412,7 +407,6 @@ impl From<abacus::editor::HighlightKind> for HighlightKind {
 }
 
 /// A highlighted UTF-8 byte range within an expression.
-#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HighlightSpan {
     pub start: u32,
@@ -421,7 +415,6 @@ pub struct HighlightSpan {
 }
 
 /// Category of an autocomplete candidate.
-#[cfg(feature = "full")]
 #[derive(uniffi::Enum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionKind {
     Variable,
@@ -430,7 +423,6 @@ pub enum CompletionKind {
     Unit,
 }
 
-#[cfg(feature = "full")]
 impl From<abacus::editor::CompletionKind> for CompletionKind {
     fn from(k: abacus::editor::CompletionKind) -> Self {
         match k {
@@ -443,7 +435,6 @@ impl From<abacus::editor::CompletionKind> for CompletionKind {
 }
 
 /// A single tab-completion candidate.
-#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
 pub struct CompletionItem {
     pub name: String,
@@ -452,7 +443,6 @@ pub struct CompletionItem {
 }
 
 /// Autocomplete results and the UTF-8 byte offset where replacement begins.
-#[cfg(feature = "full")]
 #[derive(uniffi::Record, Debug, Clone, PartialEq, Eq)]
 pub struct CompletionResult {
     pub start_byte: u32,
@@ -553,7 +543,6 @@ fn build_calculation_result(
             result.scalar_value = Some(val.amount());
             result.unit = render_unit_styled(&val.unit.display, style);
         }
-        #[cfg(feature = "full")]
         abacus::EvalResult::Interval(interval) => {
             result.kind = ResultKind::Interval;
             result.low_value = Some(interval.lo().amount());
@@ -570,13 +559,7 @@ fn build_calculation_result(
             }
             result.date_has_time = Some(date.has_time());
         }
-        #[cfg(feature = "full")]
         abacus::EvalResult::Hash(_) => result.kind = ResultKind::Hash,
-        // Reached only when Cargo unifies engine features across the workspace (e.g.
-        // `cargo build --workspace` compiles the lite crate against an engine with
-        // `intervals`/`hash-results` enabled). The lite XCFramework never hits this.
-        #[allow(unreachable_patterns)]
-        _ => {}
     }
     result
 }
@@ -1209,7 +1192,6 @@ impl AbacusEngine {
     }
 }
 
-#[cfg(feature = "full")]
 #[uniffi::export]
 impl AbacusEngine {
     /// Returns sorted, non-overlapping UTF-8 byte spans for theme-agnostic syntax highlighting.
