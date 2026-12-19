@@ -7,6 +7,12 @@ final class AuditFixTests: XCTestCase {
 
     // MARK: - Panics
 
+    func testInvertedHighlightSpanHasNoRange() {
+        let span = HighlightSpan(start: 5, end: 2, kind: .number)
+        XCTAssertNil(span.range(in: "1234567"))
+        XCTAssertNil(span.nsRange(in: "1234567"))
+    }
+
     func testPanicBecomesInternalError() {
         struct RustPanic: LocalizedError {
             var errorDescription: String? { "index out of bounds" }

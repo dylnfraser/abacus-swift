@@ -156,9 +156,11 @@ func clampedUInt32(_ value: Int) -> UInt32 {
 }
 
 extension HighlightSpan {
-    /// This span as a range of `source` (the string passed to `highlight(_:)`).
+    /// This span as a range of `source` (the string passed to `highlight(_:)`), or `nil` if it is
+    /// out of bounds or `start` is after `end`.
     public func range(in source: String) -> Range<String.Index>? {
-        utf8Range(Int(start)..<Int(end), in: source)
+        guard start <= end else { return nil }
+        return utf8Range(Int(start)..<Int(end), in: source)
     }
 
     /// This span as an `NSRange` (UTF-16) of `source`, for `NSAttributedString` and `NSTextStorage`.
