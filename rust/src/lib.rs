@@ -29,7 +29,7 @@ pub enum AbacusErrorCode {
     AssignmentNotSupported,
     /// A setter was given an invalid name, code, or value.
     InvalidArgument,
-    /// The engine's lock was poisoned by a panic on another thread.
+    /// No longer thrown: the engine recovers its lock after a panic. Kept for source compatibility.
     LockFailure,
     /// Any other evaluation error.
     EvaluationError,
@@ -76,14 +76,6 @@ impl AbacusFfiError {
             AbacusErrorCode::InvalidArgument,
             None,
             format!("Invalid argument: {message}"),
-        )
-    }
-
-    fn lock<E: std::fmt::Display>(err: E) -> Self {
-        Self::new(
-            AbacusErrorCode::LockFailure,
-            None,
-            format!("Lock error: {err}"),
         )
     }
 
@@ -724,12 +716,15 @@ impl Default for AbacusEngine {
 }
 
 impl AbacusEngine {
+    // A panic while the write lock is held poisons it. The engine's state is still valid (a panic
+    // can at worst leave one assignment half-applied), so recover instead of failing every later
+    // call.
     fn read(&self) -> Result<std::sync::RwLockReadGuard<'_, abacus::Abacus>, AbacusFfiError> {
-        self.inner.read().map_err(AbacusFfiError::lock)
+        Ok(self.inner.read().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, abacus::Abacus>, AbacusFfiError> {
-        self.inner.write().map_err(AbacusFfiError::lock)
+        Ok(self.inner.write().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Runs an assignment under the write lock.
@@ -1258,5 +1253,23 @@ impl AbacusEngine {
     pub fn interval_style(&self) -> Option<IntervalStyle> {
         let engine = self.inner.read().unwrap_or_else(|e| e.into_inner());
         engine.interval_style().map(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_recovers_from_poisoned_lock() {
+        let engine = AbacusEngine::new();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = engine.inner.write().unwrap();
+            panic!("engine bug");
+        }));
+        assert!(engine.inner.is_poisoned());
+        assert_eq!(engine.eval_display("1 + 2").unwrap(), "3");
+        engine.set_variable_scalar("x".into(), 2.0).unwrap();
+        assert_eq!(engine.eval_display("x * 3").unwrap(), "6");
     }
 }

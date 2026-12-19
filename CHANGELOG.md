@@ -7,6 +7,10 @@
 - Removed the `AbacusLite` product and `AbacusLite.xcframework`. Use `Abacus`.
 - Removed the `--variant`, `--full`, `--lite` and `--small` options from `scripts/build-xcframework.sh`.
 
+### Fixed
+
+- A panic during an assignment no longer leaves the engine throwing `.lockFailure` on every later call; the engine recovers its lock.
+
 ## 0.3.0
 
 ### Added
